@@ -1,192 +1,54 @@
-# Trajets : Calcul de la distance et du temps de trajet d'une étape, ainsi que des émissions Co2
+# Distance, durée et CO₂
 
----
+Tout se passe dans `backend/lib/estimate.js`, avec le catalogue de `backend/lib/modes.js`.
 
-## 1. Calcul de la distance et du temps de trajet d'une étape
+## Distance et durée
 
-Plusieurs choix possibles : faire une disjonction de cas sur le mode de transport
+| Transport | Source |
+|---|---|
+| Avion | Distance à vol d'oiseau entre les deux lieux (formule de haversine). Durée : 800 km/h, plus 40 minutes de montée et de descente |
+| Voiture, moto, scooter, autocar | Google Routes, mode `DRIVE`, sans trafic. L'autocar compte 20 % de temps en plus |
+| Vélo, marche | Google Routes, `BICYCLE` et `WALK` |
+| Train, bus, tram, métro | Google Routes, `TRANSIT`, un lundi à 9 h |
 
-### A. Méthodes par API (Itinéraires réels)
+Google propose parfois un train à la place d'un tram, ou un car à la place d'un train. On lit donc les véhicules de chaque itinéraire proposé et on garde le premier qui utilise vraiment le transport demandé (`seen` dans le catalogue).
 
-**Services** : Google Routes API (Compute Routes)
-* **Fonctionnalités** :
-    * Prise en compte du trafic en temps réel.
-    * Gestion des modes de transport : voiture (DRIVE), vélo (BICYCLE), marche (WALK), transport en commun (TRANSIT).
-    * Résultats : distance réelle (km) et durée estimée (s).
-* **Limites** : 
-  * Service payant (principe de quotas : 10000 requêtes/mois dont 3000 requêtes/mois max)
-  * Service non compatible avec les trajets par avion ou par bateau
-  * Certaines villes ne peuvent pas être reliées. Exemple: Paris-New York en voiture, donc impossible de connaitre la distance
-  * La distance peut être trop grande, et nécessité de découper le trajet
-* **Exemple** :
-```bash
-curl -X POST "https://routes.googleapis.com/directions/v2:computeRoutes" \
-  -H "X-Goog-Api-Key: YOUR_API_KEY" \
-  -H "Content-Type: application/json" \
-  -H "X-Goog-FieldMask: routes.distanceMeters,routes.duration" \
-  -d '{
-    "origin": { "address": "Paris" },
-    "destination": { "address": "Berlin" },
-    "travelMode": "DRIVE",
-    "routingPreference": "TRAFFIC_AWARE_OPTIMAL"
-  }'
-```
-**Réponse attendue** :
-```
-{
-  "routes": [
-    {
-      "distanceMeters": 1050000,
-      "duration": 37800
-    }
-  ]
-}
-```
+Pour le train, la vérification s'arrête à « il y a bien un train » : Google ne distingue pas un TGV d'un TER de façon fiable. La distance et la durée viennent du meilleur itinéraire en train, et seul le facteur d'émission change. **Une durée affichée en TGV peut donc comprendre un tronçon en TER.**
 
-### B. Méthode de Haversine (Vol d'oiseau)
+### Garde-fous
 
-**Services** : Calcule la distance la plus courte entre deux points sur une sphère à partir de leurs coordonnées GPS (latitude/longitude) grâce à la formule de Haversine
-* **Fonctionnalités** : 
-  * Alternative pour les grandes distances par avion ou bateau
-  * Peut-être également utilisé si la requête API plante
-* **Avantages** : 
-  * Service gratuit
-  * Calcul en local
-* **Limite** : 
-  * Approximation de la distance réelle
-  * Approximation de la durée, qui nécessite d'estimer la vitesse du moyen de transport utilisé (avion ~800km/h et bateau ~35km/h dans l'exemple ci-dessous)
-  * nécessite d'utiliser les points GPS (donc un appel à une API qui fournit ces points GPS : Google geocoding)
-* **Exemple** :
-```
-function haversine(lat1, lon1, lat2, lon2) {
-  const R = 6371; // Rayon de la Terre en km
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-}
+`minKm` et `maxKm` écartent les propositions absurdes (un tram de 600 km, un avion de 40 km). Le RER n'est proposé qu'à 150 km autour de Paris, et le TGV pas sur le continent américain.
 
-distance = haversine(pointStart, pointEnd);
-duration = (distance / (transportMode === "PLANE" ? 800 : 35)) * 3600;
-```
+Quand aucun itinéraire n'existe, l'étape est gardée avec sa raison. L'étudiant change de transport ou saisit la distance lui-même : le CO₂ est alors calculé sur sa valeur.
 
-**Services** : Google Geocoding API
-* **Fonctionnalités** :
-    * Permet d'obtenir les coordonnées de n'importe quel lieux dans le monde
-    * Utiliser ici en complément de Haversine qui nécessite lat1, lon1, lat2, lon2
-    * Résultats : coordonnées GPS d'une ville, d'un aéroport, d'un port.
-* **Avantages** : 
-  * Couverture mondiale
-  * Peut prendre en entrée :
-    * noms de lieux
-    * gares
-    * monuments
-    * entreprises
-    * adresses floues
-* **Limites** : 
-  * Service payant (principe de quotas : 10000 requêtes/mois dont 3000 requêtes/mois max)
-* **Exemple** :
-```bash
-curl "https://maps.googleapis.com/maps/api/geocode/json?address=Gare%20du%20Nord%20Paris&key=YOUR_API_KEY"
-```
-**Réponse attendue** :
-```
-{
-  "results": [
-    {
-      "formatted_address": "Gare du Nord, 75010 Paris, France",
-      "geometry": {
-        "location": {
-          "lat": 48.880948,
-          "lng": 2.355314
-        }
-      }
-    }
-  ],
-  "status": "OK"
-}
-```
+## CO₂
 
----
+Les émissions viennent de l'API [Impact CO2](https://impactco2.fr) de l'ADEME, qui renvoie des kg de CO₂e pour une distance et un transport.
 
-## 2. Obtention des émissions CO2
+| Réglage | Valeur | Effet |
+|---|---|---|
+| `ignoreRadiativeForcing` | `0` | L'avion compte les traînées de condensation, pas seulement le carburant |
+| `includeConstruction` | `0` | La fabrication du véhicule n'est pas comptée |
+| `occupencyRate` | `1` | Une personne par voiture. Le covoiturage a ses propres identifiants |
 
-**Services** : ADEME - Base Empreinte (Impact CO2)
+Les identifiants 22 à 29 comptent les passagers **en plus** du conducteur : `car_gasoline_1_passenger` veut dire deux personnes à bord. L'interface affiche le nombre de personnes.
 
-* **Fonctionnalités** : API officielle française fournissant les facteurs d'émission de la Base Carbone (ADEME).
+### Repères affichés
 
-* **Avantages** :
-  * Gratuit
-  * Renvoie directement la valeur des émissions CO2 (fait le calcul distance*facteur d'émission selon le type de transport renseigné)
-  * Référence française pour les bilans GES
-  * Données extrêmement précises sur le contexte français (mix électrique, spécificités régionales)
+- **9 t par an** : l'empreinte moyenne d'un Français, telle qu'utilisée sur l'accueil et le tableau de bord.
+- Les équivalences de la synthèse sont calculées, pas écrites en dur.
 
-* **Limites** :
-  * Service principalement centré sur la France
+## Alléger
 
-* **Exemple** :
-```bash
-curl -X 'GET' \'https://impactco2.fr/api/v1/transport?km=585&displayAll=1&transports=2&ignoreRadiativeForcing=0&occupencyRate=1&includeConstruction=1&language=en' \
-  -H 'accept: application/json' \
-  -H 'Authorization: Bearer YOUR_API_KEY'
-```
+La synthèse propose de remplacer une étape par un transport plus léger. Une proposition apparaît si elle économise au moins 1 kg et 20 % de l'étape, sans ajouter plus de six heures. Un clic l'applique, un autre l'annule.
 
-* **Précisions** :
-  * km : permet de préciser la distance récupérer par l'API gmap ou la formule de Haversine
-  * displayAll : Si 1, retourne le calcul d'emission pour tout les transports disponibles. Sinon retourne seulement ceux qui ont du sens pour la distance donnée
-  * ignoreRadiativeForcing : Si 1, ignore le forçage radiatif dans le calcul des émissions de l'avion. Sinon il est pris en compte
-  * occupencyRate : Taux de remplissage moyen à prendre en compte pour les modes de transports de type voiture
-  * includeConstruction : Si 1, prend en compte l'emission lié à la construction. Sinon elle est ignorée
-  * language : langue de la réponse
-  * transport : peut prendre toutes les valeurs suivantes 
-    * 1 : Avion
-    * 2 : TGV
-    * 3 : Intercités
-    * 4 : Voiture thermique
-    * 5 : Voiture électrique
-    * 6 : Autocar thermique
-    * 7 : Vélo
-    * 8 : Vélo à assistance électrique
-    * 9 : Bus thermique
-    * 10 : Tramway
-    * 11 : Métro
-    * 12 : Scooter ou moto légère thermique
-    * 13 : Moto thermique
-    * 14 : RER ou Transilien
-    * 15 : TER
-    * 16 : Bus électrique
-    * 17 : Trottinette à assistance électrique
-    * 21 : Bus (GNV)
-    * 22 : Covoiturage thermique (1 passager)
-    * 23 : Covoiturage thermique (2 passagers)
-    * 24 : Covoiturage thermique (3 passagers)
-    * 25 : Covoiturage thermique (4 passagers)
-    * 26 : Covoiturage électrique (1 passager)
-    * 27 : Covoiturage électrique (2 passagers)
-    * 28 : Covoiturage électrique (3 passagers)
-    * 29 : Covoiturage électrique (4 passagers)
-    * 30 : Marche
+## Ce qui est gardé en mémoire
 
-* **Réponse attendue** :
+- Les coordonnées des lieux, en base (`places`).
+- Les itinéraires et les émissions, dans la mémoire du backend (5 000 entrées, vidées au redémarrage). Une panne de Google n'est jamais gardée, mais un lieu que Google ne connaît pas l'est, pour ne pas le redemander à chaque affichage.
 
-Code 200:
-```
-{
-  "data":
-  [
-    {
-      "id": 2,
-      "name": "High-speed train",
-      "value": 1.7140499999999999
-    }
-  ]
-}
-```
-Code 400 : Mauvais paramètres
-```
-{}
-```
-Code 405 : Mauvais type de requete HTTP
-```
-Only GET queries are allowed
-```
+## Limites connues
+
+- L'ADEME donne des moyennes françaises. Un TGV espagnol ou un métro canadien est compté avec le facteur français.
+- La distance en avion ignore les détours et l'attente à l'aéroport.
+- Les anciennes mobilités gardent la valeur calculée à l'époque. Changer un lieu ou un transport la recalcule.

@@ -1,183 +1,172 @@
 <template>
-  <nav class="navbar">
-    <div class="navbar-container">
-      <!-- Logo Section -->
-      <div class="navbar-logo">
-        <img
-          src="/images/logo.webp"
-          alt="MobilitEirb Logo"
-          class="logo-image"
-        />
-        <span class="logo-text">Mobilit<span class="green">Eirb</span></span>
-      </div>
+  <nav class="navbar" aria-label="Navigation principale">
+    <div class="bar">
+      <NuxtLink to="/" class="logo" :aria-label="`${BRAND}, accueil`">
+        <BrandMark />
+      </NuxtLink>
 
-      <!-- Navigation Links (desktop) -->
-      <div class="navbar-links">
+      <div ref="linksEl" class="links" @mouseleave="moveMarker()" @focusout="moveMarker()">
+        <span class="marker" :class="{ on: marker }" :style="marker" aria-hidden="true" />
         <NuxtLink
           v-for="link in navLinks"
           :key="link.path"
           :to="link.path"
-          class="nav-link"
-          @click="handleNavbarLinkClick(link.path)"
+          class="link"
+          :class="{ here: isHere(link) }"
+          :aria-current="isHere(link) ? 'page' : undefined"
+          @mouseenter="moveMarker($event.currentTarget)"
+          @focus="moveMarker($event.currentTarget)"
         >
           {{ link.name }}
         </NuxtLink>
       </div>
 
-      <!-- Account/Connection Section (desktop) -->
-      <div class="navbar-account">
-        <NuxtLink v-if="!isAuthenticated" to="/connexion" class="btn-connexion">
+      <div class="account">
+        <NuxtLink v-if="!mounted || !isAuthenticated" to="/connexion" class="pill pill-main login" :class="{ off: onAuthPage }">
           Connexion
         </NuxtLink>
 
         <div v-else class="user-menu">
-          <button @click="toggleMenu" class="user-button">
-            <span class="user-avatar">{{ userInitials }}</span>
-            <span class="user-name">{{ userName }}</span>
-            <ChevronDown
-              class="dropdown-icon"
-              size="20"
-              :class="{ open: isMenuOpen }"
-            />
+          <button
+            type="button"
+            class="user-button"
+            aria-haspopup="true"
+            :aria-expanded="isMenuOpen"
+            @click="toggleMenu"
+          >
+            <span class="avatar">{{ initials }}</span>
+            <span class="user-name">{{ displayName }}</span>
+            <ChevronDown class="chevron" :size="18" :class="{ open: isMenuOpen }" />
           </button>
 
-          <div v-if="isMenuOpen" class="dropdown-menu">
-            <div class="dropdown-header">
-              <div class="dropdown-user-info">
-                <div class="dropdown-avatar">{{ userInitials }}</div>
-                <div class="dropdown-text">
-                  <div class="dropdown-name">{{ userName }}</div>
-                  <div class="dropdown-email">{{ user?.email }}</div>
+          <Transition name="drop">
+            <div v-if="isMenuOpen" class="menu dropdown">
+              <div class="who">
+                <span class="avatar big">{{ initials }}</span>
+                <div>
+                  <div class="who-name">{{ displayName }}</div>
+                  <div class="who-mail">{{ user?.email }}</div>
                 </div>
               </div>
+              <NuxtLink to="/dashboard" class="item" @click="closeMenu">
+                <Luggage :size="19" /> Mes mobilités
+              </NuxtLink>
+              <NuxtLink to="/connexion" class="item" @click="closeMenu">
+                <CircleUserRound :size="19" /> Mon profil
+              </NuxtLink>
+              <button type="button" class="item logout" @click="handleLogout">
+                <LogOut :size="19" /> Se déconnecter
+              </button>
             </div>
-
-            <div class="dropdown-divider"></div>
-
-            <NuxtLink
-              to="/dashboard"
-              class="dropdown-item"
-              @click="handleDashboardClick"
-            >
-              <LayoutDashboard class="dropdown-icon" size="20" />
-              <p>Dashboard</p>
-            </NuxtLink>
-            <NuxtLink to="/connexion" class="dropdown-item" @click="closeMenu">
-              <CircleUserRound class="dropdown-icon" size="20" />
-              <p>Mon profil</p>
-            </NuxtLink>
-
-            <div class="dropdown-divider"></div>
-
-            <button @click="handleLogout" class="dropdown-item logout">
-              <LogOut class="dropdown-icon" size="20" color="var(--danger)" />
-              <p>Se déconnecter</p>
-            </button>
-          </div>
+          </Transition>
         </div>
       </div>
 
-      <!-- Hamburger Button (mobile only) -->
       <button
-        class="hamburger-btn"
-        @click.stop="toggleMobileMenu"
+        type="button"
+        class="burger"
+        :class="{ open: isMobileMenuOpen }"
         :aria-expanded="isMobileMenuOpen"
         aria-label="Menu navigation"
+        @click.stop="toggleMobileMenu"
       >
-        <X v-if="isMobileMenuOpen" size="24" />
-        <Menu v-else size="24" />
+        <span /><span />
       </button>
-    </div>
 
-    <!-- Mobile Menu Panel -->
-    <Transition name="slide-down">
-      <div v-if="isMobileMenuOpen" class="mobile-menu">
-        <NuxtLink
-          v-for="link in navLinks"
-          :key="link.path"
-          :to="link.path"
-          class="mobile-nav-link"
-          @click="() => { handleNavbarLinkClick(link.path); closeMobileMenu(); }"
-        >
-          <component :is="link.icon" size="18" />
-          {{ link.name }}
-        </NuxtLink>
-
-        <div class="mobile-divider"></div>
-
-        <NuxtLink
-          v-if="!isAuthenticated"
-          to="/connexion"
-          class="mobile-auth-btn"
-          @click="closeMobileMenu"
-        >
-          Connexion
-        </NuxtLink>
-
-        <div v-else class="mobile-user-section">
+      <Transition name="drop">
+        <div v-if="isMobileMenuOpen" class="menu sheet">
           <NuxtLink
+            v-if="isAuthenticated"
             to="/connexion"
-            class="mobile-user-info"
+            class="who"
             @click="closeMobileMenu"
           >
-            <div class="mobile-user-avatar">{{ userInitials }}</div>
-            <div class="mobile-user-text">
-              <div class="mobile-user-name">{{ userName }}</div>
-              <div class="mobile-user-email">{{ user?.email }}</div>
+            <span class="avatar big">{{ initials }}</span>
+            <div>
+              <div class="who-name">{{ displayName }}</div>
+              <div class="who-mail">{{ user?.email }}</div>
             </div>
           </NuxtLink>
-          <div class="mobile-divider"></div>
-          <button
-            @click="() => { handleLogout(); closeMobileMenu(); }"
-            class="mobile-nav-link mobile-logout"
+          <NuxtLink
+            v-for="link in navLinks"
+            :key="link.path"
+            :to="link.path"
+            class="item"
+            :class="{ here: isHere(link) }"
+            @click="closeMobileMenu"
           >
-            <LogOut size="18" color="var(--danger)" />
-            <span>Se déconnecter</span>
+            <component :is="link.icon" :size="19" /> {{ link.name }}
+          </NuxtLink>
+          <button
+            v-if="isAuthenticated"
+            type="button"
+            class="item logout"
+            @click="() => { handleLogout(); closeMobileMenu(); }"
+          >
+            <LogOut :size="19" /> Se déconnecter
           </button>
+          <NuxtLink v-else to="/connexion" class="pill pill-main" @click="closeMobileMenu">
+            Connexion
+          </NuxtLink>
         </div>
-      </div>
-    </Transition>
+      </Transition>
+    </div>
   </nav>
 </template>
 
 <script setup>
-const { user, isAuthenticated, logout, checkAuth } = useAuth();
-const { clearMobilite } = useMobiliteSession();
+const { user, isAuthenticated, displayName, initials, logout, checkAuth } = useAuth();
+const { last, recall } = useMobility();
 const isMenuOpen = ref(false);
 const isMobileMenuOpen = ref(false);
+// Le HTML du serveur ignore la session : on ne montre le compte qu’une fois la page montée
+const mounted = ref(false);
+import { BRAND } from "~/utils/brand";
 import {
-  LayoutDashboard,
   CircleUserRound,
   LogOut,
   ChevronDown,
-  Menu,
-  X,
   Home,
-  Search,
+  Earth,
+  Luggage,
+  Route,
 } from "lucide-vue-next";
 
-const navLinks = [
+// La dernière mobilité ouverte garde son onglet
+const navLinks = computed(() => [
   { name: "Accueil", path: "/", icon: Home },
-  { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
-  { name: "Recherche", path: "/recherche", icon: Search },
-];
+  { name: "Mes mobilités", path: "/dashboard", icon: Luggage },
+  ...(isAuthenticated.value && last.value
+    ? [{ name: last.value.name, path: `/mobilite/${last.value.id}/trajets`, icon: Route }]
+    : []),
+  { name: "Explorer", path: "/recherche", icon: Earth },
+]);
+const isHere = (link) =>
+  link.path.startsWith("/mobilite/") ? route.path.startsWith(link.path.replace("trajets", "")) : route.path === link.path;
 
 onMounted(async () => {
+  mounted.value = true;
+  recall();
   await checkAuth();
 });
 
-const userInitials = computed(() => {
-  if (!user.value) return "?";
-  const firstName = user.value.given_name?.[0] || "";
-  const lastName = user.value.family_name?.[0] || "";
-  return (firstName + lastName).toUpperCase() || "U";
-});
-
-const userName = computed(() => {
-  if (!user.value) return "";
-  return `${user.value.given_name || ""} ${
-    user.value.family_name || ""
-  }`.trim();
+// Pastille qui glisse sous le lien survolé, puis revient sur la page active
+const route = useRoute();
+// Sur les pages de connexion, le bouton de la navbar ferait doublon
+const onAuthPage = computed(() => /^\/(connexion|auth)\b/.test(route.path));
+const linksEl = ref(null);
+const marker = ref(null);
+const moveMarker = (link) => {
+  const el = link ?? linksEl.value?.querySelector(".here");
+  marker.value = el?.offsetWidth
+    ? { transform: `translateX(${el.offsetLeft}px)`, width: `${el.offsetWidth}px` }
+    : null;
+};
+watch([() => route.path, navLinks], () => moveMarker(), { flush: "post" });
+onMounted(async () => {
+  moveMarker();
+  await document.fonts?.ready;
+  moveMarker();
 });
 
 const toggleMenu = () => {
@@ -195,17 +184,6 @@ const toggleMobileMenu = () => {
 
 const closeMobileMenu = () => {
   isMobileMenuOpen.value = false;
-};
-
-const handleNavbarLinkClick = (path) => {
-  if (path === "/dashboard") {
-    clearMobilite();
-  }
-};
-
-const handleDashboardClick = () => {
-  clearMobilite();
-  closeMenu();
 };
 
 const handleLogout = () => {
@@ -227,124 +205,125 @@ onMounted(() => {
     if (!isInsideNavbar) isMobileMenuOpen.value = false;
   };
 
+  const handleEscape = (event) => {
+    if (event.key !== "Escape") return;
+    isMenuOpen.value = false;
+    isMobileMenuOpen.value = false;
+  };
+
   document.addEventListener("click", handleClickOutside);
+  document.addEventListener("keydown", handleEscape);
 
   onUnmounted(() => {
     document.removeEventListener("click", handleClickOutside);
+    document.removeEventListener("keydown", handleEscape);
   });
 });
 </script>
 
 <style scoped>
+/* 73px de haut : les pages et popups de l’application comptent dessus */
 .navbar {
-  background-color: var(--background);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
-  padding: 1rem 2rem;
   position: sticky;
   top: 0;
   z-index: 1000;
+  height: 73px;
+  padding: 8px 1.5rem 0;
+  font-family: var(--font-brand);
+  pointer-events: none;
 }
 
-.navbar-container {
-  max-width: 1400px;
-  margin: 0 auto;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 2rem;
-}
-
-.navbar-logo {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.logo-image {
-  height: 40px;
-  width: auto;
-}
-
-.logo-text {
-  font-family: var(--font-ubuntu);
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-
-  & .green {
-    color: var(--primary);
-  }
-}
-
-.navbar-links {
-  display: flex;
-  gap: 1rem;
-  flex: 1;
-  justify-content: center;
-}
-
-.nav-link {
+.bar {
   position: relative;
-  padding: 0.5rem 1rem;
-  color: var(--text);
-  font-weight: 500;
-  text-decoration: none;
-  border-radius: 0.375rem;
-  transition: color 0.2s ease, background-color 0.2s ease;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  max-width: 1240px;
+  height: 58px;
+  margin: 0 auto;
+  padding: 0 0.5rem 0 1rem;
+  color: var(--ink);
+  pointer-events: auto;
 
-  &::after {
+  /* Le verre est sur ::before : un flou sur .bar empêcherait celui du menu déroulant */
+  &::before {
     content: "";
     position: absolute;
-    bottom: 2px;
-    left: 1rem;
-    right: 1rem;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--primary);
-    transform: scaleX(0);
-    transition: transform 0.25s ease;
-  }
-
-  &:hover {
-    color: var(--primary);
-
-    &::after {
-      transform: scaleX(0.5);
-    }
-  }
-
-  &.router-link-exact-active {
-    color: var(--primary);
-    font-weight: 600;
-
-    &::after {
-      transform: scaleX(1);
-    }
+    inset: 0;
+    z-index: -1;
+    border-radius: 999px;
+    background: linear-gradient(rgb(255 255 255 / 0.78), rgb(250 255 252 / 0.6));
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95),
+      0 1px 2px rgb(var(--shadow) / 0.07), 0 14px 34px -16px rgb(var(--shadow) / 0.32);
   }
 }
 
-.navbar-account {
+.logo {
   display: flex;
-  align-items: center;
-  position: relative;
-}
-
-.btn-connexion {
-  padding: 0.5rem 1.5rem;
-  background-color: var(--primary);
-  color: white;
+  justify-self: start;
+  color: inherit;
   text-decoration: none;
-  border-radius: 0.375rem;
+  border-radius: 999px;
+}
+
+/* ---------- Liens ---------- */
+.links {
+  position: relative;
+  display: flex;
+}
+
+.marker {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  border-radius: 999px;
+  background: rgb(11 107 70 / 0.1);
+  opacity: 0;
+  transition: transform 0.45s var(--ease-out), width 0.45s var(--ease-out), opacity 0.25s;
+
+  &.on {
+    opacity: 1;
+  }
+}
+
+.link {
+  max-width: 13rem;
+  overflow: hidden;
+  padding: 0.55rem 1.15rem;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 0.97rem;
   font-weight: 500;
-  transition: opacity 0.2s;
+  line-height: 1.4;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.25s;
+
+  &:hover,
+  &.here {
+    color: var(--leaf);
+  }
 }
 
-.btn-connexion:hover {
-  opacity: 0.9;
+/* ---------- Compte ---------- */
+.account {
+  justify-self: end;
 }
 
-/* User menu styles */
+.login {
+  height: 2.65rem;
+  padding: 0 1.35rem;
+  font-size: 0.95rem;
+}
+
+.login.off {
+  visibility: hidden;
+}
+
 .user-menu {
   position: relative;
 }
@@ -352,349 +331,214 @@ onMounted(() => {
 .user-button {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background-color: rgba(0, 0, 0, 0.05);
-  border: none;
-  border-radius: 100px;
-  cursor: pointer;
-  transition: background-color 0.2s;
+  gap: 0.6rem;
+  padding: 0.25rem 0.8rem 0.25rem 0.25rem;
+  border-radius: 999px;
+  color: inherit;
+  transition: background-color 0.25s;
+
+  &:hover,
+  &[aria-expanded="true"] {
+    background: rgb(11 107 70 / 0.1);
+  }
 }
 
-.user-button:hover {
-  background-color: rgba(0, 0, 0, 0.1);
-}
-
-.user-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  background: radial-gradient(
-    circle at 30% 30%,
-    oklch(70.62% 0.139 158.37) 30%,
-    oklch(43.15% 0.073 199.96)
-  );
-  color: white;
+.avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.15rem;
+  height: 2.15rem;
   border-radius: 50%;
-  font-weight: 600;
-  font-size: 0.875rem;
+  background: var(--leaf);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 650;
+
+  &.big {
+    width: 2.75rem;
+    height: 2.75rem;
+    font-size: 1rem;
+  }
 }
 
 .user-name {
-  font-weight: 500;
-  color: var(--text);
-  max-width: 150px;
+  max-width: 11rem;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dropdown-icon {
-  font-size: 0.75rem;
-  color: var(--text);
-  transition: transform 0.2s;
-}
-
-.dropdown-icon.open {
-  transform: rotate(180deg);
-}
-
-.dropdown-menu {
-  position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  min-width: 280px;
-  background: white;
-  border-radius: 0.5rem;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15);
-  padding: 0.5rem;
-  z-index: 1000;
-  animation: fadeIn 0.2s ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.dropdown-header {
-  padding: 0.75rem;
-}
-
-.dropdown-user-info {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.dropdown-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  background: radial-gradient(
-    circle at 30% 30%,
-    oklch(70.62% 0.139 158.37) 30%,
-    oklch(43.15% 0.073 199.96)
-  );
-  color: white;
-  border-radius: 50%;
-  font-weight: 700;
-  font-size: 1.25rem;
-  flex-shrink: 0;
-}
-
-.dropdown-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.dropdown-name {
-  font-weight: 600;
-  color: var(--text);
-  font-size: 1rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dropdown-email {
-  font-size: 0.875rem;
-  color: var(--text);
-  opacity: 0.7;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dropdown-divider {
-  height: 1px;
-  background-color: rgba(0, 0, 0, 0.1);
-  margin: 0.5rem 0;
-}
-
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  line-height: 1;
-
-  width: 100%;
-  padding: 0.75rem;
-  text-align: left;
-  color: var(--text);
-  text-decoration: none;
-  border-radius: 0.375rem;
-  background: none;
-  border: none;
-  cursor: pointer;
   font-size: 0.95rem;
-  transition: background-color 0.2s;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.dropdown-item:hover {
-  background-color: rgba(0, 0, 0, 0.05);
+.chevron {
+  transition: transform 0.35s var(--ease-out);
+
+  &.open {
+    transform: rotate(180deg);
+  }
 }
 
-.dropdown-item.logout {
-  color: #e74c3c;
-  font-weight: 500;
-}
-
-.dropdown-item.logout:hover {
-  background-color: rgba(231, 76, 60, 0.1);
-}
-
-/* ===== HAMBURGER BUTTON ===== */
-.hamburger-btn {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 0.5rem;
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text);
-  border-radius: 0.375rem;
-  transition: background-color 0.2s;
-  flex-shrink: 0;
-}
-
-.hamburger-btn:hover {
-  background-color: rgba(0, 0, 0, 0.05);
-}
-
-/* ===== MOBILE MENU ===== */
-.mobile-menu {
+/* ---------- Menus (compte et mobile) ---------- */
+.menu {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 0.75rem);
+  right: 0;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem;
+  border-radius: var(--r-panel);
+  background: linear-gradient(rgb(255 255 255 / 0.88), rgb(248 254 251 / 0.8));
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 0 1px 0 #fff, 0 28px 60px -20px rgb(var(--shadow) / 0.45);
+  transform-origin: 85% 0;
+}
+
+.dropdown {
+  width: 18rem;
+}
+
+.sheet {
   left: 0;
-  right: 0;
-  background-color: var(--background);
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-  padding: 0.75rem 1rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-  z-index: 999;
 }
 
-.mobile-nav-link {
+.who {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  color: var(--text);
-  font-weight: 500;
-  font-size: 0.95rem;
+  gap: 0.8rem;
+  padding: 0.6rem 0.7rem 0.9rem;
+  color: inherit;
   text-decoration: none;
-  border-radius: 0.5rem;
-  transition: background-color 0.2s;
+
+  & > div {
+    min-width: 0;
+  }
 }
 
-.mobile-nav-link:hover {
-  background-color: rgba(0, 0, 0, 0.05);
+.who-name {
+  font-weight: 650;
 }
 
-.mobile-nav-link.router-link-exact-active {
-  color: var(--primary);
-  font-weight: 600;
-  background-color: oklch(70.62% 0.139 158.37 / 0.08);
-}
-
-.mobile-divider {
-  height: 1px;
-  background-color: rgba(0, 0, 0, 0.08);
-  margin: 0.375rem 0;
-}
-
-.mobile-auth-btn {
-  display: block;
-  padding: 0.75rem 1rem;
-  background: var(--gradientCallToAction);
-  color: white;
-  text-decoration: none;
-  border-radius: 0.5rem;
-  font-weight: 500;
-  font-size: 0.95rem;
-  text-align: center;
-  transition: opacity 0.2s;
-}
-
-.mobile-auth-btn:hover {
-  opacity: 0.9;
-}
-
-.mobile-user-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-
-.mobile-user-info {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 1rem 0.75rem;
-  text-decoration: none;
-  border-radius: 0.5rem;
-  transition: background-color 0.2s;
-  cursor: pointer;
-}
-
-.mobile-user-info:hover {
-  background-color: rgba(0, 0, 0, 0.05);
-}
-
-.mobile-user-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  background: radial-gradient(
-    circle at 30% 30%,
-    oklch(70.62% 0.139 158.37) 30%,
-    oklch(43.15% 0.073 199.96)
-  );
-  color: white;
-  border-radius: 50%;
-  font-weight: 700;
-  font-size: 1rem;
-  flex-shrink: 0;
-}
-
-.mobile-user-text {
-  min-width: 0;
-}
-
-.mobile-user-name {
-  font-weight: 600;
-  color: var(--text);
-  font-size: 0.95rem;
-}
-
-.mobile-user-email {
-  font-size: 0.8rem;
-  color: var(--text);
-  opacity: 0.6;
+.who-mail {
   overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.mobile-logout {
-  background: none;
-  border: none;
-  cursor: pointer;
+.item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   width: 100%;
+  min-height: 2.9rem;
+  padding: 0 0.9rem;
+  border-radius: 1.3rem;
+  color: var(--ink);
+  font-weight: 500;
   text-align: left;
-  font-family: inherit;
-  color: var(--danger);
+  text-decoration: none;
+  transition: background-color 0.2s, color 0.2s;
+
+  @media (hover: hover) {
+    &:hover {
+      background: rgb(11 107 70 / 0.08);
+    }
+  }
 }
 
-/* ===== TRANSITIONS ===== */
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
+.sheet .here {
+  background: rgb(11 107 70 / 0.1);
+  color: var(--leaf);
 }
 
-.slide-down-enter-from,
-.slide-down-leave-to {
+.logout {
+  color: #b3261e;
+
+  @media (hover: hover) {
+    &:hover {
+      background: rgb(179 38 30 / 0.08);
+    }
+  }
+}
+
+.sheet .pill {
+  margin-top: 0.4rem;
+}
+
+/* ---------- Burger ---------- */
+.burger {
+  display: none;
+  justify-self: end;
+  position: relative;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+
+  & span {
+    position: absolute;
+    left: 0.8rem;
+    right: 0.8rem;
+    top: calc(50% - 1px);
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ink);
+    transform: translateY(-4px);
+    transition: transform 0.35s var(--ease-out);
+
+    & + span {
+      transform: translateY(4px);
+    }
+  }
+  &.open span {
+    transform: rotate(45deg);
+
+    & + span {
+      transform: rotate(-45deg);
+    }
+  }
+}
+
+.navbar :is(a, button):focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 2px;
+}
+
+.drop-enter-active {
+  transition: opacity 0.25s, transform 0.4s var(--ease-out);
+}
+.drop-leave-active {
+  transition: opacity 0.15s, transform 0.15s ease-in;
+}
+.drop-enter-from,
+.drop-leave-to {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(-10px) scale(0.96);
 }
 
-/* ===== RESPONSIVE ===== */
 @media (max-width: 768px) {
   .navbar {
-    padding: 0.75rem 1rem;
+    padding-inline: 1rem;
   }
-
-  .navbar-container {
-    gap: 0;
+  .bar {
+    grid-template-columns: 1fr auto;
   }
-
-  .navbar-links {
+  .links,
+  .account {
     display: none;
   }
-
-  .navbar-account {
-    display: none;
+  .burger {
+    display: block;
   }
+}
 
-  .hamburger-btn {
-    display: flex;
+@media (prefers-reduced-transparency: reduce) {
+  .bar::before,
+  .menu {
+    background: #fbfefc;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 </style>

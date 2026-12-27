@@ -1,95 +1,194 @@
-# 📘 Architecture & Guide de Déploiement - Mobilit'Eirb
+# Architecture
 
-Ce document résume l'architecture technique du projet, le flux de développement et la stratégie de déploiement sur l'infrastructure Eirbware.
+Sillage calcule le CO₂ d'une mobilité étudiante. Une **mobilité** contient des **trajets** (aller, retour, week-end), et chaque trajet contient des **étapes** (un départ, une arrivée, un transport). Le poids total est la somme des étapes des trajets comptés.
 
----
+```mermaid
+flowchart LR
+  subgraph Navigateur
+    UI["Nuxt 4 / Vue 3<br/>frontend/"]
+  end
+  UI -->|"/api/v1, jeton Bearer"| API["Express 4 + Prisma 5<br/>backend/"]
+  UI -.->|connexion| CAS["EirbConnect<br/>(Keycloak de l'école)"]
+  API -->|"code contre jeton, clés publiques"| CAS
+  API --> DB[("PostgreSQL 15<br/>+ PostGIS")]
+  API --> G["Google<br/>Places, Geocoding, Routes"]
+  API --> ADEME["ADEME<br/>Impact CO2"]
+```
 
-## 🏗️ 1. Architecture Globale
+Le navigateur ne parle qu'à notre API et à EirbConnect. Aucune clé Google ne quitte le serveur.
 
-Le projet repose sur une architecture **Dockerisée** composée de 3 services principaux interconnectés via un réseau privé Docker.
+## Lancer le projet
 
-### Stack Technique
-* **Frontend :** Vue.js 3 + Vite (Node 22).
-* **Backend :** Node.js (Express) + TypeScript (ou JS) + Prisma ORM.
-* **Database :** PostgreSQL + PostGIS (pour les données géographiques).
-* **Infra :** Docker Compose & Make.
+Il faut Docker et Make.
 
-### Flux de Données
-1.  **Frontend** : Sert l'interface utilisateur. En prod, c'est Nginx. En dev, c'est Vite.
-2.  **Backend** : API REST qui traite la logique métier.
-3.  **Database** : Stockage persistant des données utilisateurs et géographiques.
+```bash
+make install   # première fois : crée .env, construit les images
+make up        # lance tout
+make seed      # comptes et mobilités de démonstration (demo et demo-*)
+make test      # tests de l'API
+```
 
----
+| Service | Adresse |
+|---|---|
+| Site | http://localhost:8080 |
+| API | http://localhost:3001 |
+| Documentation de l'API | http://localhost:3001/api/docs |
+| Prisma Studio | http://localhost:5555 |
+| PostgreSQL | `localhost`, port `DB_PORT` du `.env` |
 
-## 💻 2. Environnement de Développement
+En local, la page de connexion propose un « Compte de démonstration » : pas besoin d'identifiant de l'école.
 
-L'environnement local est conçu pour être "clé en main". Il simule la prod tout en permettant le *Hot-Reload* (mise à jour instantanée du code).
+Le code est monté dans les conteneurs, les deux serveurs se rechargent à l'enregistrement. Seule exception, une nouvelle dépendance npm : `docker compose build` puis `docker compose up -d -V`.
 
-### Prérequis
-* Docker & Docker Compose
-* Make (optionnel mais recommandé)
+### Variables
 
-### Commandes Rapides
-| Commande | Action |
-| :--- | :--- |
-| `make install` | **Premier lancement** : Construit les images, installe les dépendances, lance la DB et les migrations. |
-| `make up` | **Quotidien** : Lance tous les services (Front, Back, DB, Studio). |
-| `make down` | Arrête les conteneurs. |
-| `make clean` | **Attention** : Supprime tout (y compris la BDD) pour repartir de zéro. |
+Le modèle est dans [`.env.example`](../.env.example). Les secrets restent dans des fichiers `.env` ignorés par git.
 
-### Accès aux Services
-* **Application (Frontend)** : [http://localhost:8080](http://localhost:8080)
-* **API (Backend)** : [http://localhost:3001](http://localhost:3001)
-* **Prisma Studio (Admin DB)** : [http://localhost:5555](http://localhost:5555) (Interface graphique pour voir les données)
-* **Base de Données (Direct)** : Port `5433` (User: `user`, Pass: `password`, DB: `mobility_db`).
+| Variable | Où | Rôle |
+|---|---|---|
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT` | `.env` | Base locale |
+| `GMAPS_API_KEY` | `backend/.env` | Places, Geocoding et Routes |
+| `IMPACT_CO2_API_KEY` | `backend/.env` | Facultative : l'API ADEME répond aussi sans clé |
+| `EIRB_CONNECT_CLIENT_ID`, `EIRB_CONNECT_CLIENT_SECRET` | `backend/.env` | Connexion avec l'école |
+| `DEV_LOGIN_SECRET` | `docker-compose.yml` | Compte de démonstration. **Jamais en production** |
+| `NUXT_DEV_PROXY_TARGET` | `docker-compose.yml` | Où Vite envoie `/api` en développement |
 
-### Particularités du Code
-* **Backend** : Utilise `node --watch` pour redémarrer automatiquement à chaque sauvegarde.
-* **Prisma** : Le client est régénéré automatiquement au démarrage du conteneur (`dev` script) pour éviter les désynchronisations.
+## Backend
 
----
+```
+backend/
+  index.js            démarre le serveur
+  app.js              assemble les routes
+  openapi.js          la documentation servie sur /api/docs
+  routes/             une route = lire la demande, vérifier les droits, répondre
+    auth.js           échange du code EirbConnect, renouvellement, compte de test
+    places.js         recherche de lieux, comparaison des transports entre deux lieux
+    mobilities.js     lire, créer, modifier, copier, exporter
+    trips.js steps.js les trajets et leurs étapes
+    explore.js        les mobilités partagées
+  lib/
+    modes.js          le catalogue des transports, seule source côté serveur
+    estimate.js       distance, durée et CO₂ (voir CALCULS_DISTANCE_CO2.md)
+    mobility.js       droits, totaux et forme unique d'une mobilité
+    token.js          vérification des jetons (voir AUTHENTIFICATION.md)
+    http.js           erreurs et validation des saisies
+  exports/            csv.js, pdf.js et leurs polices
+  prisma/             schema.prisma, seed.js
+  test/api.test.js    npm test
+```
 
-## 🚀 3. Architecture de Production (VPS)
+Trois règles tiennent l'ensemble :
 
-En production, l'architecture change légèrement pour la performance et la sécurité.
+1. **Une seule forme.** Toute écriture sur un trajet ou une étape renvoie la mobilité entière, totaux compris. L'écran remplace ce qu'il avait, il ne recalcule rien.
+2. **Les erreurs se lisent.** Chaque échec prévu répond `{ error, message }`, et `message` est une phrase en français que l'interface affiche telle quelle.
+3. **Les droits sont dans la requête.** On cherche « la mobilité 12 de cet utilisateur », jamais « la mobilité 12 » puis à qui elle est. La mobilité privée d'un autre répond 404, comme si elle n'existait pas.
 
-### Infrastructure Eirbware
-* **Serveur :** VPS Eirbware (Linux).
-* **Reverse Proxy :** Le proxy de l'école gère le HTTPS (`mobilit.eirb.fr`) et redirige vers notre VPS.
-* **Firewall :** Le port **10077** est ouvert pour recevoir le trafic du proxy de l'école.
+### Routes
 
-### Différences Dev vs Prod
-| Composant | Développement | Production |
-| :--- | :--- | :--- |
-| **Frontend** | Serveur Vite (Hot reload) | Serveur Nginx (Fichiers statiques compilés) |
-| **Backend** | `node --watch` | `node index.js` (Optimisé) |
-| **Ports** | Exposés localement | Seul le port 80 (mappé sur 10077) est ouvert |
+Toutes sous `/api/v1`, toutes avec un jeton sauf `/auth/*`. Le détail des champs est sur `/api/docs`.
 
----
+| Route | Rôle |
+|---|---|
+| `POST /auth/callback`, `/auth/refresh` | Connexion EirbConnect |
+| `POST /auth/dev` | Compte de test, en local seulement |
+| `GET /places?q=` | Villes, gares, aéroports, universités |
+| `GET /compare?from=&to=` | Tous les transports crédibles, du plus léger au plus lourd |
+| `GET POST /mobilities` | Mes mobilités, en créer une |
+| `GET PATCH DELETE /mobilities/:id` | Une mobilité |
+| `POST /mobilities/:id/duplicate` | Copier la mienne ou une mobilité partagée |
+| `GET /mobilities/:id/export?format=pdf\|csv` | Le rapport |
+| `POST /mobilities/:id/trips` | Ajouter un trajet, ou en copier un (`copyOf`, `reverse`) |
+| `PATCH DELETE /trips/:id`, `POST /trips/:id/steps` | Un trajet, ses étapes |
+| `PATCH DELETE /steps/:id` | Une étape |
+| `GET /explore` | Mobilités partagées, filtres et destinations |
 
-## 🔄 4. Pipeline CI/CD & Déploiement
+Limites : 20 mobilités par compte, 30 trajets par mobilité, 30 étapes par trajet.
 
-Le déploiement est automatisé via **GitHub Actions**.
+Par minute et par compte : 120 recherches de lieux, 30 comparaisons, 120 écritures. Au-delà, l'API répond 429. Ces appels coûtent de l'argent chez Google.
 
-### Le Workflow
-1.  **Push sur `main`** : Déclenche l'action GitHub.
-2.  **Build** : GitHub construit les images Docker (Front & Back).
-3.  **Push Registry** : Les images sont envoyées sur le registre privé : `registry.eirb.fr/mobiliteirb/...`.
+### Données
 
-### Mise à jour du Serveur
-Pour mettre à jour le site en production :
-1.  Se connecter au VPS.
-2.  Aller dans le dossier du projet.
-3.  `docker compose pull` (Télécharge les nouvelles images).
-4.  `docker compose up -d` (Relance les conteneurs avec la nouvelle version).
+```mermaid
+erDiagram
+  USERS ||--o{ MOBILITIES : possede
+  MOBILITIES ||--o{ TRIPS : contient
+  TRIPS ||--o{ STEPS : contient
+  USERS { uuid id PK
+    string cas_login UK
+    string email
+    string role }
+  MOBILITIES { uuid id PK
+    string name
+    date year
+    string start
+    string end
+    bool is_public
+    bool is_anonymous }
+  TRIPS { uuid id PK
+    string name
+    bool is_selected "compté dans le total"
+    int position }
+  STEPS { uuid id PK
+    int sequence_order
+    string label_start
+    string label_end
+    string transport_mode
+    float distance "km"
+    int time "minutes"
+    float carbon "kg CO2e"
+    json metadata "notes, manual, error" }
+  PLACES { string label PK
+    float lat
+    float lng }
+```
 
----
+`places` garde les coordonnées des lieux déjà cherchés : la carte n'interroge pas Google à chaque affichage.
 
-## 🛠️ 5. Dépannage Courant
+`steps.point_start` et `steps.point_end` (PostGIS) existent encore mais ne servent plus. Les supprimer demande une vraie migration, parce que `prisma db push` refuse de jeter des données.
 
-* **Erreur "Prisma Client not initialized"** : Le client Prisma n'est pas sync.
-    * *Solution :* `docker compose restart backend` (Le script de démarrage le régénérera).
-* **Erreur de Port (Bind failed)** : Un port (3000, 5173, 5433) est déjà utilisé sur votre PC.
-    * *Solution :* Coupez vos autres projets ou modifiez le `.env`.
-* **Base de données vide après un redémarrage** : Vous avez probablement fait un `make clean` ou `down -v`.
-    * *Solution :* `docker compose exec backend npx prisma migrate dev` pour recréer les tables.
+## Frontend
+
+```
+frontend/
+  pages/              index (accueil), connexion, auth/callback, dashboard, recherche,
+                      mobilite/[uuid] avec deux vues : trajets et synthese
+  layouts/app.vue     le globe et la colonne de contenu, communs aux écrans connectés
+  components/
+    Globe.client.vue  le globe, partagé par l'accueil, la connexion et l'application
+    app/              les pièces de l'application
+    landing/          les sections de l'accueil
+  composables/
+    useMobility.js    la mobilité ouverte, la liste, et la file des écritures
+    useScene.js       ce que le globe montre
+    useAuth.ts        la session
+  utils/api.js        tous les appels à l'API
+  utils/modes.js      nom, icône et couleur de chaque transport
+  src/assets/         reset.css, brand.css (identité), app.css (application)
+```
+
+- **Le globe ne se recharge jamais.** Il vit dans `layouts/app.vue`. Chaque page décrit sa scène avec `setScene()` et le globe vole de l'une à l'autre.
+- **Les écritures partent une par une.** `save()` dans `useMobility.js` les met en file, donc la dernière réponse reçue est toujours la plus récente.
+- **La production est statique.** `nuxt generate` produit des fichiers servis par nginx, sans serveur Node. Le contenu d'un compte se charge donc dans le navigateur, avec `utils/api.js` et jamais avec `useFetch`. Les écrans de l'application ne sont pas préparés à l'avance (`routeRules` dans `nuxt.config.ts`), et le globe attend la fin du démarrage (`onNuxtReady` dans `layouts/app.vue`) : monté plus tôt, il casse la page en production, mais pas en développement.
+
+L'identité visuelle et les écrans sont décrits dans [INTERFACE.md](INTERFACE.md).
+
+## Production
+
+```mermaid
+flowchart LR
+  P[Push sur main] --> A[GitHub Actions] --> R[registry.eirb.fr] --> T[Portainer]
+  U((Visiteur)) -->|HTTPS| X["Proxy Eirbware<br/>mobilit.eirb.fr"] -->|port 10077| N["nginx<br/>fichiers + /api"] --> B["backend:3000"] --> D[(PostgreSQL)]
+```
+
+Le backend applique le schéma au démarrage (`prisma db push`), puis se lance. Si une modification du schéma devait effacer des données, la commande refuse et le conteneur s'arrête : c'est voulu.
+
+Variables à définir dans Portainer : `DB_PASSWORD`, `EIRB_CLIENT_ID`, `EIRB_CLIENT_SECRET`, `GMAPS_API_KEY`, `IMPACT_CO2_API_KEY`.
+
+## Quand ça casse
+
+| Symptôme | Cause probable |
+|---|---|
+| « La recherche de lieux ne répond pas » | `GMAPS_API_KEY` absente, ou l'API Places n'est pas activée sur la clé |
+| « EirbConnect a refusé la connexion » | `EIRB_CONNECT_CLIENT_SECRET` absent ou faux : les logs du backend affichent la raison |
+| 502 sur `mobilit.eirb.fr` | Le conteneur backend est arrêté : lire ses logs dans Portainer |
+| « Failed to resolve component » en développement | Un composant a été créé pendant que Vite tournait : `docker compose restart frontend` |

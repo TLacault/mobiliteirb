@@ -1,226 +1,212 @@
 <template>
-  <div class="page">
-    <div class="container">
-      <ImporterSection />
+  <div class="mine">
+    <header class="rise">
+      <template v-if="failed">
+        <h1>Vos mobilités n’ont pas pu être chargées</h1>
+        <p class="soft lead">{{ failed }}</p>
+        <button type="button" class="pill pill-main retry" @click="refresh">Réessayer</button>
+      </template>
+      <template v-else-if="!list">
+        <span class="sr" role="status">Chargement de vos mobilités</span>
+        <div class="skeleton line" /><div class="skeleton line short" />
+      </template>
+      <template v-else-if="list.length">
+        <h1>Vos mobilités pèsent <span class="num total">{{ formatKg(shown) }}</span> de CO₂</h1>
+        <p class="soft lead">
+          Un Français émet en moyenne {{ formatKg(FRENCH_YEARLY_KG) }} en un an.
+          {{ count(list.length, "mobilité") }}, c’est {{ formatPercent(total / FRENCH_YEARLY_KG) }} de cette année type.
+        </p>
+      </template>
+      <template v-else>
+        <h1>Où partez-vous ?</h1>
+        <p class="soft lead">Donnez un départ et une arrivée : chaque transport s’affiche avec son poids en CO₂ et sa durée.</p>
+      </template>
+    </header>
 
-      <!-- Mobilities Section -->
-      <div class="mobilities-section">
-        <div class="title-container">
-          <Map color="var(--primary)" size="40" />
-          <h2 class="section-title gradient-cta">Vos Mobilités</h2>
-        </div>
-        <div class="cards-container">
-          <MobilityCard
-            v-for="mobility in mobilityIDs"
-            :key="mobility.uuid"
-            :uuid="mobility.uuid"
-            @mobility-deleted="mobilityDeleted"
-          />
-          <MobilityCardNew @new-mobility-created="newMobilityCreated" />
-        </div>
-      </div>
+    <AppCreateBar ref="bar" class="rise" style="--i: 1" @preview="draft = $event" @created="open" />
+
+    <div v-if="list && !list.length" class="ideas rise" style="--i: 2">
+      <p class="soft">Pour essayer, partez d’un exemple :</p>
+      <button v-for="[from, to] in IDEAS" :key="to" type="button" class="idea slab" @click="bar.fill(from, to)">
+        {{ city(from) }} <ArrowRight :size="17" aria-label="vers" /> {{ city(to) }}
+      </button>
     </div>
+
+    <section v-if="!list && !failed" class="cards" aria-hidden="true">
+      <div v-for="n in 3" :key="n" class="skeleton ghost" />
+    </section>
+    <section v-else-if="list?.length" aria-labelledby="cards-title">
+      <div class="bar-title rise" style="--i: 2">
+        <h2 id="cards-title">Toutes vos mobilités</h2>
+        <AppModeLegend />
+      </div>
+      <TransitionGroup tag="div" name="card" class="cards">
+        <AppMobilityCard
+          v-for="(m, i) in list"
+          :key="m.id"
+          class="rise"
+          :style="{ '--i': Math.min(i, 6) + 3 }"
+          :mobility="m"
+          :share="heaviest ? m.totals.carbon / heaviest : 0"
+          @mouseenter="point(m.id)"
+          @mouseleave="point(null)"
+          @focusin="point(m.id)"
+          @focusout="point(null)"
+        >
+          <template #menu>
+            <AppMenu :title="`Actions pour ${m.name}`">
+              <button type="button" @click="duplicate(m.id)"><Copy :size="18" aria-hidden="true" />Dupliquer</button>
+              <button type="button" @click="exportFile(m.id, 'pdf')"><FileText :size="18" aria-hidden="true" />Télécharger le PDF</button>
+              <AppConfirmButton @confirm="remove(m.id)" />
+            </AppMenu>
+          </template>
+        </AppMobilityCard>
+      </TransitionGroup>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { Map } from "lucide-vue-next";
+import { ArrowRight, Copy, FileText } from "lucide-vue-next";
+import { messageOf } from "~/utils/api";
+import { city, count, formatKg, formatPercent, FRENCH_YEARLY_KG } from "~/utils/format";
 
-// Components
-import ImporterSection from "../components/dashboard/ImporterSection.vue";
-import MobilityCard from "../components/dashboard/MobilityCard.vue";
-import MobilityCardNew from "../components/dashboard/MobilityCardNew.vue";
+definePageMeta({ layout: "app", middleware: "auth" });
+useHead({ title: "Mes mobilités" });
 
-// API
-import { getMobilities } from "../utils/mobility_api.js";
+const IDEAS = [
+  ["Bordeaux, France", "Barcelone, Espagne"],
+  ["Bordeaux, France", "Montréal, Québec, Canada"],
+  ["Bordeaux, France", "Berlin, Allemagne"],
+];
 
-// Protéger cette page avec le middleware d'authentification
-definePageMeta({
-  middleware: "auth",
-});
-
-const { user } = useAuth();
-const { selectedUuid, getLastTab } = useMobiliteSession();
-
-// Si une mobilité est encore sélectionnée (mode édition actif), redirige vers
-// le dernier onglet visité avant que le user ait quitté le mode édition.
-onMounted(() => {
-  if (selectedUuid.value) {
-    const tab = getLastTab(selectedUuid.value);
-    navigateTo(`/mobilite/${selectedUuid.value}/${tab}`);
-    return;
-  }
-  loadData();
-});
-
-useHead({
-  title: "Dashboard",
-});
-
-// State
-const mobilityIDs = ref([]);
-const loading = ref(false);
-const error = ref(null);
-
-// Charge les mobilités depuis l'API
-const loadData = async () => {
-  loading.value = true;
-  error.value = null;
-
+const { list, loadList, duplicate, remove, exportFile } = useMobility();
+const failed = ref("");
+const bar = ref(null);
+async function refresh() {
+  failed.value = "";
   try {
-    const mobilities = await getMobilities();
-    mobilityIDs.value = (Array.isArray(mobilities) ? mobilities : []).map(
-      (mobility) => ({
-        uuid: mobility?.uuid ?? mobility?.id,
-      }),
-    );
-  } catch (e) {
-    error.value = e.message || "Erreur lors du chargement";
-  } finally {
-    loading.value = false;
+    await loadList();
+  } catch (err) {
+    if (!list.value) failed.value = messageOf(err);
   }
-};
+}
+onMounted(refresh);
 
-// Ajouter une nouvelle mobilité à la liste après sa création
-const newMobilityCreated = (uuid) => {
-  mobilityIDs.value = [{ uuid }, ...mobilityIDs.value];
-};
+const total = computed(() => (list.value ?? []).reduce((sum, m) => sum + m.totals.carbon, 0));
+const heaviest = computed(() => Math.max(0, ...(list.value ?? []).map((m) => m.totals.carbon)));
+const shown = useCountTo(total);
 
-// Supprimer une mobilité de la liste après sa suppression
-const mobilityDeleted = (uuid) => {
-  mobilityIDs.value = mobilityIDs.value.filter(
-    (mobility) => mobility.uuid !== uuid,
-  );
-};
+const open = (mobility) => navigateTo(`/mobilite/${mobility.id}/trajets`);
+
+/* ---------- Globe ---------- */
+const draft = ref(null); // trajet en cours de création
+const pointed = ref(null); // carte survolée, après une courte pause pour ne pas faire tourner le globe au passage
+let timer;
+function point(id) {
+  clearTimeout(timer);
+  timer = setTimeout(() => (pointed.value = id), id ? 180 : 320);
+}
+onBeforeUnmount(() => clearTimeout(timer));
+
+const stepsOf = (m) => m.trips.filter((trip) => trip.counted).flatMap((trip) => trip.steps);
+const world = computed(() => sceneOfSteps((list.value ?? []).flatMap(stepsOf)));
+setScene(() => {
+  if (draft.value) return sceneOfSteps([draft.value]);
+  const one = list.value?.find((m) => m.id === pointed.value);
+  if (!one) return world.value.legs.length ? world.value : {};
+  const scene = sceneOfSteps(stepsOf(one));
+  if (!scene.legs.length) return world.value;
+  const mine = new Set(scene.legs.map((leg) => leg.id));
+  return { ...scene, legs: world.value.legs.map((leg) => ({ ...leg, dim: !mine.has(leg.id) })) };
+});
 </script>
 
 <style scoped>
-.page {
-  min-height: calc(100vh - 73px);
-  padding: 3rem 0;
-}
-
-.container {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 0 2rem;
-}
-
-/* Mobilites */
-
-.mobilities-section {
-  margin-top: 2rem;
-}
-
-.title-container {
-  padding: 2rem 1rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-}
-
-.cards-container {
+.mine {
   display: grid;
-  gap: 2rem;
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(350px, 500px)
-  ); /* 550px : size max of MobilityCard */
-  justify-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.6rem;
 }
+.lead {
+  max-width: 52ch;
+  margin-top: 0.7rem;
+  text-wrap: pretty;
+}
+.total {
+  color: var(--leaf);
+  white-space: nowrap;
+}
+.retry {
+  margin-top: 1.1rem;
+}
+.line {
+  height: 2.4rem;
 
-@media (max-width: 768px) {
-  .page {
-    padding: 1.5rem 0;
-  }
-
-  .container {
-    padding: 0 1rem;
-  }
-
-  .title-container {
-    padding: 1rem 0.5rem;
-  }
-
-  .mobilities-section {
-    margin-top: 1rem;
-  }
-
-  .cards-container {
-    grid-template-columns: 1fr;
-    gap: 1.25rem;
+  &.short {
+    width: 60%;
+    height: 1.2rem;
+    margin-top: 0.9rem;
   }
 }
-
-.info-card {
-  background: white;
-  border-radius: 12px;
-  padding: 2rem;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-  max-width: 600px;
+.create {
+  z-index: 3;
 }
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
 
-.info-card h3 {
-  font-family: var(--font-ubuntu);
-  font-size: 1.5rem;
-  font-weight: 600;
-  color: var(--text);
-  margin-bottom: 1.5rem;
+  & p {
+    width: 100%;
+  }
 }
+.idea {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.9rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  color: var(--ink);
+  font-weight: 550;
+  transition: color 0.2s, transform 0.3s var(--ease-out);
 
-.info-card ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+  @media (hover: hover) {
+    &:hover {
+      color: var(--leaf);
+      transform: translateY(-2px);
+    }
+  }
 }
-
-.info-card li {
-  padding: 0.75rem 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
-  color: var(--text);
+.bar-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+  margin: 0.6rem 0 0.9rem;
 }
-
-.info-card li:last-child {
-  border-bottom: none;
+.cards {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
 }
-
-.info-card li strong {
-  color: #667eea;
-  margin-right: 0.5rem;
+.ghost {
+  height: 8.6rem;
+  border-radius: var(--r-panel);
 }
-
-/* DEUBG */
-
-.debug-section {
-  background: #f8f9fa;
-  border: 2px dashed #667eea;
-  border-radius: 12px;
-  padding: 1.5rem;
-  margin-top: 5rem;
+.card-move {
+  transition: transform 0.45s var(--ease-out);
 }
-
-.debug-section h3 {
-  font-family: var(--font-ubuntu);
-  font-size: 1.3rem;
-  font-weight: 600;
-  color: #667eea;
-  margin-bottom: 1rem;
+.card-leave-active {
+  position: absolute;
+  width: 100%;
+  transition: opacity 0.2s, transform 0.2s;
 }
-
-.uuid-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  font-family: monospace;
-}
-
-.uuid-list li {
-  padding: 0.5rem;
-  background: white;
-  margin-bottom: 0.5rem;
-  border-radius: 6px;
-  color: var(--text);
-  word-break: break-all;
+.card-leave-to {
+  opacity: 0;
+  transform: scale(0.97);
 }
 </style>

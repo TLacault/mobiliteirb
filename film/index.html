@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Sillage, film de lancement</title>
+<style>
+@font-face { font-family: Onest; src: url(./assets/onest-latin.woff2) format("woff2"); font-weight: 100 900; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #f3fbf7; }
+#main { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; color: #0c211a; font-family: Onest, sans-serif; }
+#sea { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+.pin { position: absolute; left: 0; top: 0; padding: 12px 26px 14px; border-radius: 99px; background: rgb(255 255 255 / .95); font-size: 40px; font-weight: 600; letter-spacing: -.02em; line-height: 1; box-shadow: 0 10px 30px rgb(4 30 20 / .28); transform-origin: 0 50%; white-space: nowrap; }
+.city { font-size: 58px; padding: 15px 36px 19px; }
+#panel { position: absolute; left: 56px; top: 64px; width: 1190px; height: 1100px; padding: 34px; border-radius: 48px; background: #fff; box-shadow: 0 50px 120px rgb(4 30 20 / .38); }
+.ends { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+.ends div { padding: 18px 34px 20px; border-radius: 30px; background: #edf6f1; font-size: 42px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
+.ends div + div { padding-left: 62px; }
+.ends small { display: block; color: #3f584d; font-size: 30px; font-weight: 450; letter-spacing: 0; }
+.swap { position: absolute; left: 50%; top: 50%; width: 80px; height: 80px; margin: -40px; padding: 21px; border-radius: 50%; background: #fff; box-shadow: 0 6px 18px rgb(4 30 20 / .16); }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row { position: relative; display: grid; grid-template-columns: 50px 440px 1fr 158px 152px; align-items: center; gap: 20px; height: 116px; padding: 0 26px; border-radius: 30px; font-size: 41px; letter-spacing: -.02em; }
+.on { position: absolute; inset: 0; border-radius: 30px; background: #dff1e7; }
+.row > *:not(.on) { position: relative; }
+.row svg { width: 46px; height: 46px; color: #3f584d; }
+.name { font-weight: 550; white-space: nowrap; }
+.name small { margin-left: 10px; color: #0b6b46; font-size: 31px; font-weight: 500; letter-spacing: -.01em; }
+.bar { height: 18px; border-radius: 0 8px 8px 0; transform-origin: 0 50%; }
+.kg { font-weight: 680; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time { color: #3f584d; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#cursor { position: absolute; left: 0; top: 0; width: 74px; height: 74px; transform-origin: 8px 6px; filter: drop-shadow(0 8px 12px rgb(4 30 20 / .35)); }
+#mark { position: absolute; left: 0; top: 0; overflow: visible; stroke: none; }
+#word { position: absolute; left: 0; top: 0; font-size: 236px; font-weight: 700; line-height: 1; letter-spacing: -.035em; white-space: nowrap; }
+#word span { display: inline-block; }
+#slogan { position: absolute; left: 0; top: 0; font-size: 93px; font-weight: 550; line-height: 1.2; letter-spacing: -.03em; white-space: nowrap; }
+#slogan span { display: inline-block; margin-right: .3em; }
+#slogan span:last-child { color: #0b7a4e; }
+</style>
+</head>
+<body>
+<div id="main">
+  <canvas id="sea"></canvas>
+  <div class="pin" id="pinA">Bordeaux</div>
+  <div class="pin" id="pinB">Rome</div>
+  <div class="pin city" id="pin0">New York</div>
+  <div class="pin city" id="pin1">Tokyo</div>
+  <div class="pin city" id="pin2">Sydney</div>
+  <div id="panel">
+    <div class="ends">
+      <div><small>Départ</small>Bordeaux, France</div><div><small>Arrivée</small>Rome, Italie</div>
+      <span class="swap"><svg viewBox="0 0 24 24"><path d="m16 3 4 4-4 4M20 7H4m4 14-4-4 4-4M4 17h16"/></svg></span>
+    </div>
+    <div id="rows"></div>
+  </div>
+  <svg id="cursor" viewBox="0 0 24 24" stroke="none"><path d="M3 2.2 20.2 12l-7.6 1.9L8.8 21z" fill="#0c211a" stroke="#fff" stroke-width="1.6"/></svg>
+  <svg id="mark" viewBox="0 0 32 32">
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><path id="spine" d="M4 27C8 18 14 11.5 23.4 10.2" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="butt"/></mask>
+    <path mask="url(#m)" d="M5 25.4C7 15.2 13.2 7.2 21.9 6.5L23.7 14.3C16.4 14.5 10.3 18.6 5 25.4Z" fill="#7fe8b9"/>
+    <circle id="bead" r="4" fill="#fff"/>
+  </svg>
+  <div id="word"><span>Sillage</span></div>
+  <div id="slogan"><span>Préparer.</span><span>Peser.</span><span>Alléger.</span></div>
+</div>
+
+<script src="./runtime/vendor/gsap.min.js"></script>
+<script src="./runtime/motion.js"></script>
+<script>
+// ---- L'interface : le vrai comparateur de transports de l'app, ses vrais chiffres (Bordeaux, Rome) ----
+const AIR = "#0a2a20", ROAD = "#0b6b46", RAIL = "#3fae80";
+const ICON = {
+  train: '<path d="M8 3.1V7a4 4 0 0 0 8 0V3.1M9 15l-1-1M15 15l1-1M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5ZM8 19l-2 3M16 19l2 3"/>',
+  car: '<path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8M7 14h.01M17 14h.01M5 18v2M19 18v2"/><rect width="18" height="8" x="3" y="10" rx="2"/>',
+  bus: '<path d="M4 6 2 7M10 6h4M22 7l-2-1M4 11h16M8 15h.01M16 15h.01M6 19v2M18 21v-2"/><rect width="16" height="16" x="4" y="3" rx="2"/>',
+  moto: '<path d="m18 14-1-3M3 9l6 2a2 2 0 0 1 2-2h2a2 2 0 0 1 1.99 1.81M8 17h3a1 1 0 0 0 1-1 6 6 0 0 1 6-6 1 1 0 0 0 1-1v-.75A5 5 0 0 0 17 5"/><circle cx="19" cy="17" r="3"/><circle cx="5" cy="17" r="3"/>',
+  plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+};
+const ROWS = [
+  ["train", "TGV", "le plus léger", 4.44, "17 h 30", RAIL], ["train", "Intercités", "", 11.2, "17 h 30", RAIL],
+  ["car", "Voiture électrique", "", 32, "15 h 12", ROAD], ["bus", "Autocar", "", 49.7, "18 h 14", ROAD],
+  ["plane", "Avion", "le plus rapide", 203.49, "2 h 03", AIR], ["moto", "Moto", "", 209.8, "15 h 12", ROAD],
+  ["car", "Voiture thermique", "", 320.9, "15 h 12", ROAD],
+];
+const fr = (v, d = v < 99.95 ? 1 : 0) => v.toFixed(d).replace(".", ",");
+document.getElementById("rows").innerHTML = ROWS.map(([icon, name, note, , time, color], i) =>
+  `<div class="row" id="r${i}"><i class="on"></i><svg viewBox="0 0 24 24">${ICON[icon]}</svg><span class="name">${name}${note ? `<small>${note}</small>` : ""}</span><i class="bar" style="background:${color}"></i><span class="kg"></span><span class="time">${time}</span></div>`).join("");
+
+// ---- Le temps du film (secondes) ----
+const T = { city: [4.0, 6.7, 9.4], kg: [4.72, 7.5, 10.33], spin: [[3.05, 3.95], [5.75, 6.65], [8.45, 9.35], [11.45, 12.4]],
+  plane: 12.55, planeEnd: 14.35, kilos: 13.55, back: 15.0, backEnd: 16.35, train: 16.55, trainEnd: 18.4, light: 17.4,
+  panel: 18.75, pickPlane: 20.1, pickTrain: 22.6, leave: 23.45, rise: 26.15, logo: 27.45, slogan: [29.1, 30.08, 31.0], end: 32.4 };
+const M = Motion.film({ fps: 30, duration: T.end, width: 1920, height: 1080, clock: "smooth" });
+const F = (s) => Math.round(s * 30);
+
+// panneau
+M.show("#panel", F(T.panel), F(T.leave) + 16);
+M.enter("#panel", { at: F(T.panel), frames: 22, ease: "softLand", from: { x: -1330, rotation: -3 } });
+M.exit("#panel", { at: F(T.leave), frames: 15, ease: "accelExit", to: { x: -1360, rotation: -5 } });
+M.kf("#cursor", "opacity", [[0, 0], [F(T.pickPlane) - 26, 0], [F(T.pickPlane) - 26, 1], [F(T.leave) + 4, 1], [F(T.leave) + 4, 0]]);
+M.cursor("#cursor", { keys: [[F(T.pickPlane) - 26, 1500, 1200, 2.6, -20], [F(T.pickPlane) - 6, 742, 770, 1, 0], [F(T.pickTrain) - 26, 748, 766, 1, 0], [F(T.pickTrain) - 7, 772, 306, 1, 0], [F(T.leave) - 4, 776, 310, 1, 0], [F(T.leave) + 4, 1010, 520, 1.1, 6]] });
+M.press("#cursor", "#r4", { at: F(T.pickPlane), targetDepth: .985 });
+M.press("#cursor", "#r0", { at: F(T.pickTrain), targetDepth: .985 });
+M.show("#mark", F(T.logo) + 8); M.show("#word", F(T.logo) + 18); // le logo est une scène à lui
+T.kg.forEach((t, i) => M.mark(F(t), "hit", "ville " + i)); M.mark(F(T.kilos), "hit", "203 kg"); M.mark(F(T.logo), "hit", "logo");
+</script>
+
+<script type="module">
+import { createWorld, flat } from "./world.js";
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const mix = (a, b, k) => a + (b - a) * k;
+const smooth = (a, b, t) => { const k = clamp((t - a) / (b - a)); return k * k * (3 - 2 * k); };
+const land = (a, b, t) => 1 - (1 - clamp((t - a) / (b - a))) ** 4;
+const $ = (id) => document.getElementById(id);
+/** courbe lisse et sans dépassement entre des points [t, v] (PCHIP) */
+const curve = (pts) => {
+  const h = [], s = [], m = [];
+  for (let i = 0; i < pts.length - 1; i++) { h[i] = pts[i + 1][0] - pts[i][0]; s[i] = (pts[i + 1][1] - pts[i][1]) / h[i]; }
+  for (let i = 0; i < pts.length; i++) m[i] = i === 0 ? s[0] : i === pts.length - 1 ? 0 : s[i - 1] * s[i] <= 0 ? 0 : 2 / (1 / s[i - 1] + 1 / s[i]);
+  return (t) => {
+    if (t <= pts[0][0]) return pts[0][1];
+    if (t >= pts.at(-1)[0]) return pts.at(-1)[1];
+    const i = pts.findIndex((p, j) => t < pts[j + 1][0]), k = (t - pts[i][0]) / h[i], k2 = k * k, k3 = k2 * k;
+    return (2 * k3 - 3 * k2 + 1) * pts[i][1] + (k3 - 2 * k2 + k) * h[i] * m[i] + (3 * k2 - 2 * k3) * pts[i + 1][1] + (k3 - k2) * h[i] * m[i + 1];
+  };
+};
+
+// ---- le globe : un repère par arrêt, et entre deux il tourne ----
+const ATLANTIC = [43.6, -1.6], EUROPE = [43.6, 5.8];
+const CITY = [
+  { name: "newYork", lat: 40.7, lng: -74.0, yaw: 62, kg: "1 030 kg", amp: 1.5 },
+  { name: "tokyo", lat: 35.5, lng: 139.8, yaw: 40, kg: "1 813 kg", amp: 2.0 },
+  { name: "sydney", lat: -33.86, lng: 151.2, yaw: 66, kg: "3 076 kg", amp: 2.45 },
+];
+const LNG = [-1.6, -74, 139.8 - 360, 151.2 - 360, 5.8 - 360], LAT = [43.6, 40.7, 35.5, -33.86, 43.6]; // toujours vers l'ouest
+const at = (t) => { const k = T.spin.map(([a, b]) => smooth(a, b, t)), go = (v) => v[0] + k.reduce((n, q, i) => n + q * (v[i + 1] - v[i]), 0); return [go(LAT), go(LNG)]; };
+/** droite et profondeur vues de la caméra -> est, nord */
+const seen = (yaw, x, y) => { const c = Math.cos(yaw * Math.PI / 180), k = Math.sin(yaw * Math.PI / 180); return [c * x - k * y, k * x + c * y]; };
+
+const A0 = flat(ATLANTIC, 44.84, -0.58), A = flat(EUROPE, 44.84, -0.58), B = flat(EUROPE, 41.9, 12.5);
+const START = [-13.2, 4.7];
+const DISC = 128, FINAL = 100 / Math.sin(Math.atan(DISC / 540 * Math.tan(14 * Math.PI / 180)));
+
+// ---- caméra ----
+const shot = (i, d, pitch, dyaw, x, y) => (t) => [t, ...seen(CITY[i].yaw, x, y), d, pitch, CITY[i].yaw + dyaw, 0, 0, 0];
+const arrive = (i, o = {}) => { const [, b] = T.spin[i], c = T.spin[i + 1][0], { d = 16, p = 63, x = -.3, y = .2 } = o;
+  return [shot(i, d * 1.1, p - 6, 7, x, y)(b), shot(i, d * .96, p, -2, x, y)(mix(b, c, .55)), shot(i, d * .93, p, -6, x, y)(c)]; };
+const whirl = (i, yaw) => { const [a, b] = T.spin[i]; return [(a + b) / 2, 0, 0, 170, 8, yaw, 0, 0, 0]; };
+const CAM = {
+  //      t      x     y     d    pitch yaw  core sx    sy
+  rows: [[0,    -5.9,  3.2,  11.5, 60, -16, 0, 0,    0.02],
+         [1.7,  -4.2,  2.8,  12.5, 57, -10, 0, 0,    0.02],
+         [3.0,  -2.6,  2.0,  15,   46,  -4, 0, 0,    0],
+         whirl(0, 25), ...arrive(0, { y: 0.5 }), whirl(1, 50), ...arrive(1, { y: 0.6 }), whirl(2, 52), ...arrive(2), whirl(3, 30),
+         [12.45, 0.6, -0.4,  27,   34,   3, 0, 0,    0],
+         [14.9,  0.6, -0.7,  24.5, 38,   4, 0, 0,    0],
+         [16.4,  0.6, -0.7,  27,   26,   0, 0, 0,    0],
+         [18.5,  0.6, -0.7,  25,   34,   0, 0, 0,    0],
+         [19.6,  5.1, -1.0,  31,   20,   0, 0, 0.27, 0.02],
+         [23.4,  5.1, -1.0,  29.5, 24,   0, 0, 0.27, 0.02],
+         [24.35, 0.0, -6.0,  5.2,  26, -13, 0, 0,    0],
+         [26.1,  0.5, -4.5,  5.8,  32, -20, 0, 0,    0]],
+};
+const track = (i, f = (v) => v, more = []) => curve([...CAM.rows.map((r) => [r[0], f(r[i])]), ...more]);
+const cx = track(1, undefined, [[27.3, 0.2], [28, 0]]), cy = track(2, undefined, [[27.3, -0.8], [28, 0]]);
+const cd = track(3, Math.log, [[26.75, Math.log(60)], [27.35, Math.log(430)], [28.0, Math.log(FINAL)]]);
+const cp = track(4, undefined, [[27.2, 10], [28, 0]]), cw = track(5, undefined, [[27.2, -4], [28, 0]]);
+const cc = curve([[0, 0], [26.4, 0], [27.35, 0.75], [28, 1]]);
+const sx = track(7, undefined, [[27.75, 0], [28.6, -0.2]]), sy = track(8, undefined, [[28.5, 0], [29.3, 0.085]]);
+
+// ---- trajets : position et force du sillage à un instant donné ----
+const route = (k) => [mix(A[0], B[0], k) + 0.3 * Math.sin(Math.PI * k), mix(A[1], B[1], k) + 1.1 * Math.sin(Math.PI * k)];
+const cruise = (a, b, t) => { // départ et arrivée courts, vitesse constante au milieu
+  const k = clamp((t - a) / (b - a)), e = 0.16;
+  const g = k < e ? k * k / (2 * e) : k > 1 - e ? 1 - e - (1 - k) ** 2 / (2 * e) : k - e / 2;
+  return [g / (1 - e), k <= 0 || k >= 1 ? 0 : clamp(Math.min(k, 1 - k) / e)];
+};
+const intro = (t) => { const [k, v] = cruise(-2.2, 3.15, t); return { p: [mix(START[0], A0[0], k), mix(START[1], A0[1], k) + 1.6 * Math.sin(k * Math.PI)], v, a: HOOK }; };
+// l'arrivée sur une ville : une grande courbe, du premier plan vers le quai
+const landing = (i) => (t) => { const [k, v] = cruise(T.spin[i][1] - 0.55, T.kg[i] + 0.55, t), u = 1 - k;
+  return { p: seen(CITY[i].yaw, u * u * 10.5 + 2 * u * k * 6.2 + k * k * 1.55, u * u * -5.2 + 2 * u * k * -3.4 + k * k * -1.85), v, a: CITY[i].amp }; };
+const landings = CITY.map((_, i) => landing(i));
+const leg = (a, b, t) => { const [k, v] = cruise(a, b, t); return { p: route(k), v }; };
+const PLANE = 1.3, TRAIN = 0.03, HOOK = 0.42;
+// chaque branche : temps du film -> { p, v, a(mplitude) }
+const main = (t) => ({ ...leg(T.plane, T.planeEnd, t), a: PLANE });
+const train = (t) => ({ ...leg(T.train, T.trainEnd, t), a: TRAIN });
+const demo = (t) => ({ ...leg(T.pickPlane + 0.06, T.pickPlane + 2.15, t), a: PLANE });
+const paper = (t) => { const k = clamp((t - 22.6) / 5.4); return { p: [mix(-0.9, 0.8, k), mix(-8.1, -3.1, k)], v: k > 0 ? 1 : 0, a: 0.16 }; };
+const stern = (t) => { const s = paper(t); return { ...s, p: [s.p[0] - 0.40, s.p[1] - 1.18] }; }; // la page pousse l'eau par l'arrière
+
+const DT = 1 / 28, WAVE = 0.0042;
+function wake(path, now, n, gain, size = 1) {
+  const out = [], last = Math.floor(now / DT);
+  for (let i = 0; i < n; i++) {
+    const at = (last - i) * DT, age = now - at, s = path(at);
+    if (!s.v || age < 1e-3) continue;
+    const old = 1 - smooth(0.7 * n * DT, n * DT, age), force = s.a * s.v * gain;
+    out.push({ x: s.p[0], y: s.p[1], age, amp: WAVE * force * old * smooth(0, 0.45, age) * Math.exp(-age / 3.8),
+      foam: (s.a < 0.1 ? 0.10 : 0.13 * Math.sqrt(s.a)) * s.v * Math.min(1, gain * 1.2) * old * Math.exp(-age / (s.a < 0.1 ? 1.5 : 1.1)) * smooth(0, 0.08, age) * size,
+      width: (s.a < 0.1 ? 0.075 + age * 0.012 : (0.12 + 0.16 * Math.sqrt(age)) * (0.55 + 0.45 * s.a)) });
+  }
+  return out;
+}
+
+// ---- lettres posées sur l'eau ----
+let world;
+const line = (parts, size, x, y, t, out) => {
+  const gap = world.measure("a a", size) - world.measure("aa", size);
+  let pen = x;
+  for (const [s, at] of parts) {
+    const k = land(at - 0.06, at + 0.3, t);
+    out.push({ s, x: pen, y: y + (1 - k) * size * 0.25, size, a: Math.min(1, k * 1.15) });
+    pen += world.measure(s, size) + gap;
+  }
+};
+/** un nombre posé sur l'eau */
+const figure = (s, k, a, size = 585) => ({ s, x: 40, y: 735 + (1 - k) * 65, size, weight: 700, a });
+function text(t) {
+  const words = [];
+  if (t < 3.45) {
+    const L = 0.32, gone = 1 - smooth(3.0, 3.35, t);
+    line([["Votre", L], ["mobilité", L + .29], ["laisse", L + .86]], 176, 40, 400, t, words);
+    line([["du", L + 1.07], ["CO₂", L + 1.23], ["dans", L + 1.7], ["son", L + 1.87], ["sillage.", L + 2.03]], 176, 40, 640, t, words);
+    for (const w of words) w.a *= gone;
+    return { x: -4.4, y: 1.15, w: 8.4, rot: 0.02, words, key: "hook" + t, clear: 0 };
+  }
+  for (const [i, c] of CITY.entries()) {
+    const on = T.kg[i], off = T.spin[i + 1][0];
+    if (t < on - 0.1 || t > off + 0.35) continue;
+    const k = land(on - 0.06, on + 0.45, t), [x, y] = seen(c.yaw, -2.0, -3.35);
+    words.push(figure(c.kg, k, clamp(k * 1.3) * (1 - smooth(off, off + 0.3, t)), 500));
+    return { x, y, w: 6.8, rot: c.yaw * Math.PI / 180, words, key: "city" + t, clear: 1, pad: [4.0, 1.0] };
+  }
+  if (t > T.kilos - 0.1 && t < T.backEnd) {
+    const back = smooth(T.back, T.backEnd - 0.15, t), up = land(T.kilos, T.kilos + 0.55, t);
+    const v = back > 0 ? 203 * (1 - back) : 203 * land(T.kilos - 0.1, T.kilos + 0.75, t);
+    words.push(figure(Math.round(v) + " kg", up, clamp((t - T.kilos + 0.1) / 0.12) * (1 - smooth(T.backEnd - 0.4, T.backEnd - 0.12, t))));
+    return { x: -1.0, y: -5.2, w: 9.6, words, key: "plane" + t, clear: 1, pad: [4.2, 1.1] };
+  }
+  if (t > T.light - 0.1 && t < 19.4) {
+    const k = land(T.light - 0.05, T.light + 0.45, t);
+    words.push(figure("4,4 kg", k, clamp(k * 1.2) * (1 - smooth(18.8, 19.15, t))));
+    return { x: -1.0, y: -5.2, w: 9.6, words, key: "train" + t, clear: 1, pad: [4.2, 1.1] };
+  }
+  return null;
+}
+
+function state(t) {
+  let bead, waves, on = 1;
+  const turn = T.spin.map(([a, b]) => (a + b) / 2), stop = turn.filter((m) => t >= m).length; // 0 : large de Bordeaux, 1 à 3 : les villes, 4 : l'Europe
+  if (stop < 4) {
+    const path = stop ? landings[stop - 1] : intro, out = smooth(T.spin[stop][0], T.spin[stop][0] + 0.4, t);
+    bead = path(t); waves = wake(path, t, 150, 1 - out); on = 1 - out;
+  } else if (t < T.backEnd) {
+    // le temps recule : même mer, horloge inversée
+    const s = t < T.back ? t : mix(T.back, T.plane - 0.02, smooth(T.back, T.backEnd, t));
+    bead = main(s); waves = wake(main, s, 150, 1 - 0.75 * smooth(T.backEnd - 0.35, T.backEnd, t)); on = land(12.2, 12.5, t);
+  } else if (t < 19.35) { bead = train(t); waves = wake(train, t, 150, 1); }
+  else { bead = demo(t); waves = wake(demo, t, t > 23.2 ? 96 : 150, 1 - 0.97 * smooth(T.pickTrain + 0.04, T.pickTrain + 0.75, t)); }
+  if (t > 22.6) waves = [...wake(stern, t, 60, 1), ...waves];
+  // le point plonge à Rome et ressort à Bordeaux quand l'app arrive
+  if (t > 18.8) on = clamp(1 - smooth(18.85, 19.1, t) + land(19.4, 19.75, t)) * (1 - smooth(26.3, 26.9, t));
+  const p = paper(t).p, d = Math.exp(cd(t));
+  const places = {};
+  CITY.forEach((c, i) => { places[c.name] = { up: t > turn[i] && t < turn[i + 1] ? land(turn[i] - 0.05, T.city[i] + 0.5, t) : 0, yaw: c.yaw }; });
+  places.rome = { up: t > turn[3] ? land(turn[3], T.plane + 0.5, t) * (1 - smooth(26.9, 27.35, t)) : 0, yaw: 0, scale: 0.72, dx: 0.9, dy: 1.0 };
+  return {
+    t, at: at(t), wake: waves, text: text(t), places,
+    bead: [bead.p[0], bead.p[1], t < 3.5 ? 0.25 : 0.3, on],
+    page: { x: p[0], y: p[1], rot: -0.328, on: t > 23.1 && t < 27.4 ? 1 : 0 },
+    cam: { x: cx(t), y: cy(t), d, pitch: cp(t), yaw: cw(t), core: cc(t), sx: sx(t), sy: sy(t) },
+    far: smooth(Math.log(32), Math.log(170), Math.log(d)), flat: smooth(27.35, 28.0, t), dots: 1 - smooth(27.3, 27.85, t), ring: Math.max(0, t - (t < T.slogan[2] ? T.logo + 0.95 : T.slogan[2])),
+  };
+}
+
+function pin(el, p, from, to, t, dx = 36, dy = -33) {
+  const on = land(from, from + 0.4, t) * (1 - smooth(to - 0.2, to, t));
+  const [x, y] = world.project(p[0], p[1], 0.25);
+  el.style.opacity = clamp(on * 1.4);
+  el.style.transform = `translate(${x + dx}px, ${y + dy}px) scale(${mix(0.6, 1, on)})`;
+}
+
+const rowsEl = ROWS.map((r, i) => { const e = $("r" + i); return { on: e.querySelector(".on"), bar: e.querySelector(".bar"), kg: e.querySelector(".kg"), icon: e.querySelector("svg"), v: r[3] }; });
+const seekDom = window.__seek;
+window.__state = state;
+window.__seek = (t) => {
+  seekDom(t);
+  const s = state(t);
+  world.draw(s);
+  if (t < 19.2) { pin($("pinA"), A, 12.4, 19, t); pin($("pinB"), B, 12.55, 19, t, -60, 50); }
+  else { pin($("pinA"), A, 19.5, 23.6, t, -30, -112); pin($("pinB"), B, 19.6, 23.6, t, -60, 52); }
+  CITY.forEach((c, i) => pin($("pin" + i), seen(c.yaw, 1.95, -1.9), T.city[i] - 0.02, T.spin[i + 1][0] + 0.15, t));
+  // les lignes se pèsent
+  rowsEl.forEach((r, i) => {
+    const k = land(T.panel - 0.05 + i * 0.05, T.panel + 1.0 + i * 0.05, t);
+    r.kg.textContent = fr(r.v * k, r.v < 100 ? 1 : 0) + " kg";
+    r.bar.style.transform = `scaleX(${Math.max(0.012, r.v / 320.9) * k})`;
+    const sel = i === 4 ? smooth(T.pickPlane + 0.03, T.pickPlane + 0.2, t) * (1 - smooth(T.pickTrain + 0.03, T.pickTrain + 0.2, t)) : i === 0 ? smooth(T.pickTrain + 0.03, T.pickTrain + 0.2, t) : 0;
+    r.on.style.opacity = sel;
+    r.icon.style.color = sel > 0.5 ? "#0b6b46" : "#3f584d";
+  });
+  // le logo : le disque est le globe, le sillage et le point se dessinent dessus
+  const c = [960 + sx(t) * 1920, 540 - sy(t) * 1080], k = 1 - (1 - clamp((t - T.logo - 0.25) / 0.85)) ** 3, size = DISC * 2;
+  const mark = $("mark"), spine = $("spine"), L = spine.getTotalLength();
+  mark.style.display = t > T.logo + 0.25 ? "block" : "none";
+  mark.setAttribute("width", size); mark.setAttribute("height", size);
+  mark.style.transform = `translate(${c[0] - DISC}px, ${c[1] - DISC}px)`;
+  spine.style.strokeDasharray = `${L * k} ${L * 2}`;
+  const q = spine.getPointAtLength(L * k);
+  $("bead").setAttribute("cx", mix(q.x, 22.8, k ** 8)); $("bead").setAttribute("cy", mix(q.y, 10.4, k ** 8)); $("bead").setAttribute("r", 4 * smooth(0, 0.16, k));
+  const w = land(T.logo + 0.62, T.logo + 1.5, t);
+  $("word").style.transform = `translate(${c[0] + DISC + 48}px, ${c[1] - 126}px)`;
+  $("word").style.opacity = clamp(w * 3);
+  $("word").style.clipPath = `inset(-20% ${(1 - w) * 104 - 4}% -20% 0)`;
+  // le slogan : trois gestes, un par mot de la voix
+  $("slogan").style.transform = `translate(${c[0] - DISC + 6}px, ${c[1] + DISC + 62}px)`;
+  [...$("slogan").children].forEach((e, i) => { const k = land(T.slogan[i] - 0.06, T.slogan[i] + 0.42, t); e.style.opacity = clamp(k * 1.6); e.style.transform = `translateY(${(1 - k) * 46}px)`; });
+};
+window.__ready = Motion.loaded().then(() => Promise.all([600, 700].map((w) => document.fonts.load(`${w} 100px Onest`, "Sé99,6₂")))).then(async () => { world = await createWorld($("sea"), 1920, 1080); });
+</script>
+</body>
+</html>

@@ -33,6 +33,8 @@ services:
     environment:
       DATABASE_URL: postgres://${DB_USER:-user}:${DB_PASSWORD:-password}@db:5432/${DB_NAME:-mobility_db}
       PORT: 3001
+      # Active le bouton « Compte de test ». Ne jamais définir en production.
+      DEV_LOGIN_SECRET: local-uniquement
     ports:
       - "3001:3001"
     networks:
@@ -75,7 +77,6 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - NUXT_PUBLIC_API_BASE=/api/v1
       - NUXT_DEV_PROXY_TARGET=http://backend:3001
     networks:
       - dev-network

@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { BRAND } from "./utils/brand";
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2026-01-31",
@@ -6,10 +8,17 @@ export default defineNuxtConfig({
 
   css: [
     "~/src/assets/reset.css",
-    "~/src/assets/theme.css",
-    "~/src/assets/popup.css",
-    "~/src/assets/animations.css",
+    "~/src/assets/brand.css",
+    "~/src/assets/app.css",
   ],
+
+  // Ces écrans dépendent de la session, gardée dans le navigateur : préparés à l'avance,
+  // ils ne correspondraient pas à ce que Vue affiche ensuite.
+  routeRules: {
+    "/dashboard": { ssr: false },
+    "/recherche": { ssr: false },
+    "/mobilite/**": { ssr: false },
+  },
 
   // Configuration du serveur pour le développement
   devServer: {
@@ -20,8 +29,15 @@ export default defineNuxtConfig({
   app: {
     baseURL: "/",
     head: {
-      title: "Mobiliteirb",
+      title: BRAND,
       link: [
+        {
+          rel: "preload",
+          href: "/fonts/onest-latin.woff2",
+          as: "font",
+          type: "font/woff2",
+          crossorigin: "",
+        },
         {
           rel: "icon",
           type: "image/png",
@@ -37,11 +53,18 @@ export default defineNuxtConfig({
         },
         { rel: "manifest", href: "/favicon/site.webmanifest" },
       ],
-      meta: [{ name: "apple-mobile-web-app-title", content: "Mobiliteirb" }],
+      meta: [
+        { name: "apple-mobile-web-app-title", content: BRAND },
+        { name: "theme-color", content: "#d3f3e3" },
+      ],
     },
   },
 
   vite: {
+    // Préparées au démarrage : sinon Vite les découvre à la première visite et la page tombe en 500
+    optimizeDeps: {
+      include: ["lucide-vue-next", "gsap", "gsap/ScrollTrigger", "gsap/SplitText", "lenis", "globe.gl", "three"],
+    },
     server: {
       hmr: {
         clientPort: 8080,
@@ -52,20 +75,6 @@ export default defineNuxtConfig({
       },
     },
   },
-
-  // Configuration runtime
-  runtimeConfig: {
-    // Variables côté serveur uniquement
-    public: {
-      // Variables exposées côté client
-      // URL relative : passe par nginx en prod, par le proxy Vite en dev
-      apiBase: process.env.NUXT_PUBLIC_API_BASE || "/api/v1",
-      gmapsApiKey: process.env.NUXT_PUBLIC_GMAPS_API_KEY || "",
-    },
-  },
-
-  // Modules recommandés pour Nuxt
-  modules: [],
 
   // Configuration du routeur
   router: {

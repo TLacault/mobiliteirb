@@ -1,0 +1,9 @@
+# régénérable avec les commandes de NOTE.md
+runtime/
+audio/
+stills/
+look*/
+*.mp4
+*.events.json
+beats.json
+v1/

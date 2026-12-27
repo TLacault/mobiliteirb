@@ -1,596 +1,282 @@
-<script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
-import SearchFiltersSidebar from "../components/recherche/SearchFiltersSidebar.vue";
-import MobilityResultCard from "../components/recherche/MobilityResultCard.vue";
-import SearchPagination from "../components/recherche/SearchPagination.vue";
-import {
-  searchMobilty,
-  getMobility,
-  duplicateMobility,
-} from "../utils/mobility_api.js";
-import {
-  Route,
-  History,
-  ArrowDownAZ,
-  ArrowDownWideNarrow,
-  Leaf,
-  ListOrdered,
-  Timer,
-  Ruler,
-  ChevronDown,
-} from "lucide-vue-next";
-
-useHead({
-  title: "Recherche",
-});
-
-const sortField = ref(null);
-const sortDirection = ref(null);
-
-const baseSortOptions = [
-  { value: "createdAt", label: "Date Création", icon: History },
-  { value: "alpha", label: "Alphabétique", icon: ArrowDownAZ },
-];
-
-const statsSortOptions = [
-  { value: "emissions", label: "Émissions CO₂", icon: Leaf },
-  { value: "duration", label: "Temps", icon: Timer },
-  { value: "distance", label: "Distance", icon: Ruler },
-  { value: "steps", label: "Nombre Etapes", icon: ListOrdered },
-];
-
-const allSortOptions = [...baseSortOptions, ...statsSortOptions];
-
-const optionDirection = computed(() => {
-  const byField = {};
-  if (sortField.value && sortDirection.value) {
-    byField[sortField.value] = sortDirection.value;
-  }
-  return byField;
-});
-
-const orderFieldMap = {
-  createdAt: "lastEdit",
-  alpha: "name",
-  emissions: "emissions",
-  duration: "duration",
-  distance: "distance",
-  steps: "steps",
-};
-
-const orderQuery = computed(
-  () =>
-    (orderFieldMap[sortField.value] &&
-      sortDirection.value &&
-      `${orderFieldMap[sortField.value]}_${sortDirection.value}`) ||
-    undefined,
-);
-
-function nextSortDirection(field) {
-  if (sortField.value !== field || !sortDirection.value) return "desc";
-  if (sortDirection.value === "desc") return "asc";
-  return null;
-}
-
-function applySortCycle(field, includeNone = true) {
-  if (field === "createdAt") {
-    sortField.value = null;
-    sortDirection.value = null;
-    return;
-  }
-
-  const nextDirection = nextSortDirection(field);
-  if (!nextDirection) {
-    if (includeNone) {
-      sortField.value = null;
-      sortDirection.value = null;
-    } else {
-      sortField.value = field;
-      sortDirection.value = "desc";
-    }
-    return;
-  }
-
-  sortField.value = field;
-  sortDirection.value = nextDirection;
-}
-
-function handleSortOptionClick(field) {
-  applySortCycle(field, false);
-  isDropdownOpen.value = false;
-  if (searchResults.value !== null) {
-    handleSearch(lastFilters.value);
-  }
-}
-
-const selectedOption = computed(() => {
-  if (!sortField.value || !sortDirection.value) return baseSortOptions[0];
-  return (
-    allSortOptions.find((option) => option.value === sortField.value) ??
-    baseSortOptions[0]
-  );
-});
-
-const isDropdownOpen = ref(false);
-const dropdownRef = ref(null);
-
-const closeDropdown = (event) => {
-  if (dropdownRef.value && !dropdownRef.value.contains(event.target)) {
-    isDropdownOpen.value = false;
-  }
-};
-
-onMounted(() => {
-  document.addEventListener("click", closeDropdown);
-});
-
-onUnmounted(() => {
-  document.removeEventListener("click", closeDropdown);
-});
-
-const searchResults = ref(null);
-const currentPage = ref(1);
-const lastFilters = ref({});
-
-async function handleSearch(filters = {}) {
-  const {
-    departure = "",
-    arrival = "",
-    transportModes = [],
-    emissions,
-    duration,
-    distance,
-    steps,
-  } = filters;
-
-  lastFilters.value = filters;
-  currentPage.value = 1;
-
-  searchResults.value = await searchMobilty({
-    departure,
-    arrival,
-    transportModes,
-    emissions,
-    duration,
-    distance,
-    steps,
-    order: orderQuery.value,
-    page: 1,
-  });
-}
-
-async function handleViewDetails(mobilityId) {
-  try {
-    const result = await getMobility(mobilityId, true);
-    if (result?.id) {
-      navigateTo(`/mobilite/${result.id}/synthese`);
-    }
-  } catch (e) {
-    console.error("Erreur lors de l'import de la mobilité:", e);
-  }
-}
-
-const resultsHeaderRef = ref(null);
-
-async function goToPage(page) {
-  currentPage.value = page;
-  if (resultsHeaderRef.value) {
-    resultsHeaderRef.value.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  } else {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-  const {
-    departure = "",
-    arrival = "",
-    transportModes = [],
-    emissions,
-    duration,
-    distance,
-    steps,
-  } = lastFilters.value;
-
-  searchResults.value = await searchMobilty({
-    departure,
-    arrival,
-    transportModes,
-    emissions,
-    duration,
-    distance,
-    steps,
-    order: orderQuery.value,
-    page,
-  });
-}
-</script>
-
 <template>
-  <div class="search-page">
-    <div class="search-layout">
-      <SearchFiltersSidebar @search="handleSearch" />
+  <div class="explore">
+    <header class="rise">
+      <h1>Où partent les autres ?</h1>
+      <p class="soft lead">Les mobilités que les élèves ont choisi de partager, avec leur poids réel. Copiez-en une pour préparer la vôtre.</p>
+    </header>
 
-      <div class="results-wrapper">
-        <header ref="resultsHeaderRef" class="section-header">
-          <div class="section-header-left">
-            <Route class="section-icon" size="32" />
-            <h2 class="section-title gradient-cta">
-              <span v-if="searchResults?.pagination?.total"
-                >{{ searchResults.pagination.total }}&nbsp;</span
-              >Résultats
-            </h2>
-          </div>
-
-          <div class="section-header-right">
-            <div ref="dropdownRef" class="sort-dropdown">
-              <button
-                class="sort-trigger"
-                @click.stop="isDropdownOpen = !isDropdownOpen"
-              >
-                <component :is="selectedOption.icon" size="16" />
-                <span>{{ selectedOption.label }}</span>
-                <ChevronDown
-                  size="14"
-                  class="chevron"
-                  :class="{ open: isDropdownOpen }"
-                />
-              </button>
-
-              <Transition name="dropdown">
-                <div v-if="isDropdownOpen" class="sort-menu">
-                  <button
-                    v-for="opt in baseSortOptions"
-                    :key="opt.value"
-                    class="sort-option"
-                    :class="{
-                      active:
-                        opt.value === 'createdAt'
-                          ? !sortDirection
-                          : sortField === opt.value && !!sortDirection,
-                    }"
-                    @click="handleSortOptionClick(opt.value)"
-                  >
-                    <component :is="opt.icon" size="16" class="opt-icon" />
-                    <span>{{ opt.label }}</span>
-                    <ArrowDownWideNarrow
-                      size="14"
-                      class="sort-state-icon"
-                      :class="{
-                        active:
-                          opt.value === 'createdAt'
-                            ? !sortDirection
-                            : sortField === opt.value && !!sortDirection,
-                        asc: optionDirection[opt.value] === 'asc',
-                      }"
-                    />
-                  </button>
-
-                  <div class="sort-separator">
-                    <span class="sort-separator-label">Stats</span>
-                  </div>
-
-                  <button
-                    v-for="opt in statsSortOptions"
-                    :key="opt.value"
-                    class="sort-option"
-                    :class="{
-                      active: sortField === opt.value && !!sortDirection,
-                    }"
-                    @click="handleSortOptionClick(opt.value)"
-                  >
-                    <component :is="opt.icon" size="16" class="opt-icon" />
-                    <span>{{ opt.label }}</span>
-                    <ArrowDownWideNarrow
-                      size="14"
-                      class="sort-state-icon"
-                      :class="{
-                        active: sortField === opt.value && !!sortDirection,
-                        asc: optionDirection[opt.value] === 'asc',
-                      }"
-                    />
-                  </button>
-                </div>
-              </Transition>
-            </div>
-          </div>
-        </header>
-
-        <section class="results-section">
-          <div v-if="!searchResults" class="results-empty">
-            <p class="empty-text">
-              Lancez une recherche pour afficher les résultats.
-            </p>
-          </div>
-
-          <div
-            v-else-if="searchResults.data && searchResults.data.length === 0"
-            class="results-empty"
-          >
-            <p class="empty-text">Aucune mobilité trouvée pour ces critères.</p>
-          </div>
-
-          <template
-            v-else-if="searchResults.data && searchResults.data.length > 0"
-          >
-            <div class="results-grid">
-              <MobilityResultCard
-                v-for="mob in searchResults.data"
-                :key="mob.id"
-                :mobility="mob"
-                @view-details="handleViewDetails"
-              />
-            </div>
-
-            <SearchPagination
-              :page="searchResults.pagination.page"
-              :total-pages="searchResults.pagination.totalPages"
-              @update:page="goToPage"
-            />
-          </template>
-        </section>
+    <form class="filters glass rise" style="--i: 1" role="search" @submit.prevent>
+      <div class="field wide">
+        <label for="q">Rechercher</label>
+        <input id="q" v-model="text" type="search" maxlength="80" placeholder="Ville, pays ou nom" autocomplete="off" />
       </div>
+      <div v-for="f in SELECTS" :key="f.key" class="field">
+        <label :for="f.key">{{ f.label }}</label>
+        <select :id="f.key" :value="filters[f.key]" @change="set(f.key, $event.target.value)">
+          <option v-for="[value, name, icon] in f.options" :key="value" :value="value">
+            <component :is="icon" v-if="icon" :size="18" aria-hidden="true" />{{ name }}
+          </option>
+        </select>
+      </div>
+    </form>
+
+    <AppUnfold>
+      <div v-if="pins.length > 1 || filters.place" class="places" role="group" aria-label="Destinations">
+        <button
+          v-for="pin in chips"
+          :key="pin.place"
+          type="button"
+          class="chip num"
+          :aria-pressed="pin.place === filters.place"
+          @click="togglePlace(pin.place)"
+        >
+          {{ city(pin.place) }}
+          <X v-if="pin.place === filters.place" :size="15" aria-hidden="true" />
+          <span v-else>{{ pin.count }}</span>
+        </button>
+      </div>
+    </AppUnfold>
+
+    <div class="count">
+      <h2 role="status">{{ heading }}</h2>
+      <button v-if="active" type="button" class="quiet-btn" @click="reset">Effacer les filtres</button>
     </div>
+
+    <div v-if="failed" class="slab empty">
+      <p>{{ failed }}</p>
+      <button type="button" class="pill pill-main" @click="search()">Réessayer</button>
+    </div>
+    <div v-else-if="!answer" class="cards" aria-hidden="true">
+      <div v-for="n in 3" :key="n" class="skeleton ghost" />
+    </div>
+    <div v-else-if="!results.length" class="slab empty">
+      <p>{{ active ? "Aucune mobilité partagée ne correspond à ces filtres." : "Personne n’a encore partagé de mobilité. La vôtre peut être la première : ouvrez-la, puis « Partager »." }}</p>
+      <button v-if="active" type="button" class="pill pill-main" @click="reset">Tout afficher</button>
+      <NuxtLink v-else to="/dashboard" class="pill pill-main">Voir mes mobilités</NuxtLink>
+    </div>
+    <template v-else>
+      <TransitionGroup tag="div" name="card" class="cards" :class="{ stale: loading }">
+        <AppMobilityCard
+          v-for="(m, i) in results"
+          :key="m.id"
+          class="rise"
+          :style="{ '--i': (i % 12) + 2 }"
+          :mobility="m"
+          :share="m.totals.carbon / heaviest"
+          @mouseenter="point(m.id)"
+          @mouseleave="point(null)"
+          @focusin="point(m.id)"
+          @focusout="point(null)"
+        >
+          <template v-if="m.author" #author>{{ m.author }}</template>
+        </AppMobilityCard>
+      </TransitionGroup>
+      <button v-if="results.length < answer.total" type="button" class="pill pill-soft next" :disabled="loading" @click="next">
+        Afficher la suite
+      </button>
+    </template>
   </div>
 </template>
 
+<script setup>
+import { Route, X } from "lucide-vue-next";
+import { api, messageOf } from "~/utils/api";
+import { city, count } from "~/utils/format";
+import { ALL_MODES } from "~/utils/modes";
+
+definePageMeta({ layout: "app", middleware: "auth" });
+useHead({ title: "Explorer" });
+
+/* ---------- Filtres : gardés dans l’adresse, donc partageables ---------- */
+const route = useRoute();
+const router = useRouter();
+const DEFAULTS = { q: "", place: "", mode: "", maxCarbon: "", year: "", sort: "recent" };
+const filters = computed(() => ({ ...DEFAULTS, ...route.query }));
+const active = computed(() => Object.keys(DEFAULTS).some((key) => key !== "sort" && filters.value[key]));
+const set = (key, value) =>
+  router.replace({ query: Object.fromEntries(Object.entries({ ...filters.value, [key]: value }).filter(([k, v]) => k in DEFAULTS && v && v !== DEFAULTS[k])) });
+const reset = () => router.replace({ query: {} });
+const togglePlace = (place) => set("place", place === filters.value.place ? "" : place);
+
+const text = ref(filters.value.q);
+let typing;
+watch(text, (value) => {
+  clearTimeout(typing);
+  typing = setTimeout(() => value.trim() !== filters.value.q && set("q", value.trim()), 300);
+});
+watch(() => filters.value.q, (q) => q !== text.value.trim() && (text.value = q));
+
+const SELECTS = computed(() => [
+  { key: "mode", label: "Transport", options: [["", "Tous", Route], ...ALL_MODES.map((m) => [m.id, m.label, m.icon])] },
+  { key: "maxCarbon", label: "Poids max.", options: [["", "Tous"], ["10", "10 kg"], ["50", "50 kg"], ["250", "250 kg"], ["1000", "1 t"]] },
+  { key: "year", label: "Année", options: [["", "Toutes"], ...(answer.value?.years ?? []).map((y) => [String(y), y])] },
+  { key: "sort", label: "Trier par", options: [["recent", "Récentes"], ["light", "Légères"], ["heavy", "Lourdes"]] },
+]);
+
+/* ---------- Résultats ---------- */
+const answer = shallowRef(null);
+const results = shallowRef([]);
+const loading = ref(false);
+const failed = ref("");
+let turn = 0;
+async function search(page = 1) {
+  const mine = ++turn;
+  loading.value = true;
+  try {
+    const query = Object.fromEntries(Object.entries(filters.value).filter(([k, v]) => k in DEFAULTS && v));
+    const found = await api.explore({ ...query, page });
+    if (mine !== turn) return;
+    answer.value = found;
+    results.value = page > 1 ? [...results.value, ...found.results] : found.results;
+    failed.value = "";
+  } catch (err) {
+    if (mine === turn) failed.value = messageOf(err);
+  }
+  if (mine === turn) loading.value = false;
+}
+const next = () => search(answer.value.page + 1);
+onMounted(() => search());
+watch(() => JSON.stringify(filters.value), () => search());
+onBeforeUnmount(() => clearTimeout(typing));
+
+const heading = computed(() => {
+  if (failed.value) return "Recherche interrompue";
+  if (!answer.value) return "Recherche en cours";
+  const n = answer.value.total ? count(answer.value.total, "mobilité") : "Aucune mobilité";
+  return filters.value.place ? `${n} vers ${city(filters.value.place)}` : n;
+});
+const heaviest = computed(() => Math.max(1, ...results.value.map((m) => m.totals.carbon)));
+
+/* ---------- Globe : une épingle par destination, cliquable ---------- */
+const pins = computed(() => answer.value?.pins ?? []);
+const chips = computed(() => {
+  const list = [...pins.value].sort((a, b) => b.count - a.count).slice(0, 8);
+  const here = filters.value.place;
+  return here && !list.some((pin) => pin.place === here) ? [{ place: here, count: 0 }, ...list] : list;
+});
+
+const pointed = ref(null);
+let timer;
+function point(id) {
+  clearTimeout(timer);
+  timer = setTimeout(() => (pointed.value = id), id ? 180 : 320);
+}
+onBeforeUnmount(() => clearTimeout(timer));
+
+setScene(() => {
+  const one = results.value.find((m) => m.id === pointed.value);
+  const scene = one && sceneOfSteps(one.trips.filter((t) => t.counted).flatMap((t) => t.steps));
+  if (scene?.legs.length) return scene;
+  // La destination choisie d’abord, puis les plus demandées : elles gardent leur étiquette
+  const rank = (p) => (p.place === filters.value.place ? 1e9 : p.count);
+  const all = pinsOf(
+    [...pins.value]
+      .sort((a, b) => rank(b) - rank(a))
+      .map((p) => ({ id: p.place, name: city(p.place), at: p.at, count: p.count, active: p.place === filters.value.place })),
+  );
+  return { pins: all, points: all.map((p) => p.at), spin: !filters.value.place, onPick: togglePlace };
+});
+</script>
+
 <style scoped>
-.search-page {
-  min-height: calc(100vh - 73px);
-  padding: 2rem;
-}
-
-.search-layout {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
+.explore {
   display: grid;
-  grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
-  gap: 1.5rem;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.2rem;
 }
-
-.results-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
+.lead {
+  max-width: 50ch;
+  margin-top: 0.7rem;
+  text-wrap: pretty;
 }
+.filters {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.05fr 1.35fr;
+  gap: 0.4rem;
+  padding: 0.7rem;
 
-.results-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+  & .wide {
+    grid-column: 1 / -1;
+  }
+  & .field:not(:focus-within) {
+    background: rgb(224 241 232 / 0.75);
+  }
 }
-
-.results-grid {
+.places {
   display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
 }
-
-.results-empty {
-  display: flex;
+.chip {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 300px;
-  background: #fafbfc;
-  border: 1.5px dashed #dbe3ec;
-  border-radius: 14px;
-}
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0 0.95rem;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(var(--shadow) / 0.1);
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 550;
+  transition: background-color 0.2s, color 0.2s, transform 0.2s var(--ease-out);
 
-.empty-text {
-  margin: 0;
-  color: #94a3b8;
-  font-size: 0.9rem;
-  font-weight: 500;
+  & span {
+    color: var(--ink-soft);
+    font-weight: 500;
+  }
+  &:active {
+    transform: scale(0.96);
+  }
+  &[aria-pressed="true"] {
+    background: var(--leaf);
+    color: #fff;
+  }
 }
-
-.section-header {
+@media (hover: hover) {
+  .chip[aria-pressed="false"]:hover {
+    background: #e0f1e8;
+  }
+}
+.count {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  scroll-margin-top: 80px;
+  min-height: 2.75rem;
 }
-
-.section-header-left,
-.section-header-right {
-  display: flex;
-  align-items: center;
-}
-
-.section-header-left {
-  gap: 0.75rem;
-}
-
-.section-icon {
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
-.section-title {
-  margin: 0;
-}
-
-.sort-dropdown {
+.cards {
   position: relative;
-}
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  transition: opacity 0.2s;
 
-.sort-trigger {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  height: 38px;
-  padding: 0 1rem;
-  border-radius: 100px;
-  border: 1.5px solid #e5e7eb;
-  background-color: white;
-  color: #374151;
-  font-size: var(--font-body);
-  font-weight: 400;
-  cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  white-space: nowrap;
-}
-
-.sort-trigger:hover {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px oklch(70.62% 0.139 158.37 / 10%);
-}
-
-.chevron {
-  color: #9ca3af;
-  transition: transform 0.2s ease;
-  margin-left: 0.15rem;
-}
-
-.chevron.open {
-  transform: rotate(180deg);
-}
-
-.sort-menu {
-  position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  min-width: 200px;
-  background: white;
-  border: 1.5px solid #e5e7eb;
-  border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
-  overflow: hidden;
-  z-index: 30;
-}
-
-.sort-option {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.65rem 1rem;
-  border: none;
-  background: transparent;
-  color: #374151;
-  font-size: var(--font-body);
-  font-weight: 400;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 0.15s ease;
-}
-
-.sort-option:not(:last-child) {
-  border-bottom: 1px solid #f3f4f6;
-}
-
-.sort-option:hover {
-  background-color: #f9fafb;
-}
-
-.sort-option.active {
-  color: var(--primary);
-  font-weight: 500;
-  background-color: oklch(70.62% 0.139 158.37 / 6%);
-}
-
-.opt-icon {
-  flex-shrink: 0;
-  color: #9ca3af;
-}
-
-.sort-option.active .opt-icon {
-  color: var(--primary);
-}
-
-.sort-separator {
-  display: flex;
-  align-items: center;
-  padding: 0.45rem 1rem 0.4rem;
-  border-top: 1px solid #e5e7eb;
-  border-bottom: 1px solid #f3f4f6;
-  background: #fbfcfd;
-}
-
-.sort-separator-label {
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #94a3b8;
-}
-
-.sort-state-icon {
-  margin-left: auto;
-  color: var(--primary);
-  opacity: 0;
-  flex-shrink: 0;
-  transition: transform 0.2s ease, color 0.2s ease, opacity 0.2s ease;
-}
-
-.sort-state-icon.active,
-.sort-option:hover .sort-state-icon {
-  opacity: 1;
-  color: var(--primary);
-}
-
-.sort-state-icon.asc {
-  transform: rotate(180deg);
-}
-
-.dropdown-enter-active,
-.dropdown-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-
-.dropdown-enter-from,
-.dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-6px);
-}
-
-@media (max-width: 1024px) {
-  .search-page {
-    padding: 1.25rem;
-  }
-
-  .search-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .results-empty {
-    min-height: 200px;
+  &.stale {
+    opacity: 0.6;
   }
 }
-
+.ghost {
+  height: 8.6rem;
+  border-radius: var(--r-panel);
+}
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 1.1rem;
+  padding: 1.5rem;
+}
+.next {
+  justify-self: center;
+  background: #fff;
+}
+.card-leave-active {
+  display: none;
+}
 @media (max-width: 640px) {
-  .search-page {
-    padding: 1rem;
-  }
-
-  .section-header {
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-
-  .section-header-right {
-    width: 100%;
-  }
-
-  .sort-dropdown {
-    width: 100%;
-  }
-
-  .sort-trigger {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .sort-trigger > span {
-    margin-right: auto;
-  }
-
-  .sort-menu {
-    left: 0;
-    right: 0;
-    min-width: 0;
+  .filters {
+    grid-template-columns: 1fr 1fr;
   }
 }
 </style>

@@ -1,345 +1,110 @@
-import { PrismaClient } from "@prisma/client";
-import { faker } from "@faker-js/faker";
+/**
+ * Données de démonstration : `npm run seed`.
+ * Ne touche qu'aux comptes demo et demo-*, jamais à ceux de l'école. Les distances et le CO2 sont les vrais
+ * (Google Maps et ADEME), il faut donc GMAPS_API_KEY dans backend/.env.
+ */
+require("dotenv").config();
+const prisma = require("../lib/prisma");
+const { estimated } = require("../routes/steps");
+const { copySteps } = require("../lib/mobility");
 
-const prisma = new PrismaClient();
+if ((process.env.FRONTEND_URL ?? "").startsWith("https")) throw new Error("Pas de données de démonstration en production.");
 
-// Common locations for realistic mobility data
-const FRENCH_CITIES = [
-  "Paris",
-  "Lyon",
-  "Marseille",
-  "Toulouse",
-  "Nice",
-  "Nantes",
-  "Strasbourg",
-  "Montpellier",
-  "Bordeaux",
-  "Lille",
-  "Rennes",
-  "Reims",
-  "Le Havre",
-  "Saint-Étienne",
-  "Toulon",
-  "Grenoble",
-  "Dijon",
-  "Angers",
-  "Nîmes",
-  "Villeurbanne",
+const BDX = "Bordeaux, France";
+const PARIS = "Paris, France";
+
+// [compte, nom, arrivée, année, options, trajets : { nom: [[départ, arrivée, mode], …] }]
+const DATA = [
+  ["demo", "Semestre à Montréal", "Montréal, Québec, Canada", 2026, { isPublic: false }, {
+    Aller: [["Talence, France", BDX, "tram"], [BDX, PARIS, "train_high_speed"], [PARIS, "Montréal, Québec, Canada", "plane"]],
+    Retour: "Aller",
+    "Week-end à Québec": [["Montréal, Québec, Canada", "Québec, QC, Canada", "bus_gasoline_long_haul"]],
+  }],
+  ["demo", "Stage à Lisbonne", "Lisbonne, Portugal", 2025, { isPublic: true }, {
+    Aller: [[BDX, "Lisbonne, Portugal", "bus_gasoline_long_haul"]],
+    Retour: [["Lisbonne, Portugal", BDX, "plane"]],
+  }],
+  ["demo", "Stage à Grenoble", "Grenoble, France", 2024, { isPublic: true }, {
+    Aller: [[BDX, "Lyon, France", "train_intercity"], ["Lyon, France", "Grenoble, France", "train_regional"]],
+  }],
+  ["demo-camille", "Erasmus à Stockholm", "Stockholm, Suède", 2026, {}, {
+    Aller: [[BDX, PARIS, "train_high_speed"], [PARIS, "Stockholm, Suède", "plane"]], Retour: "Aller",
+  }],
+  ["demo-camille", "Forum à Paris", PARIS, 2025, {}, { "Aller": [[BDX, PARIS, "train_high_speed"]], Retour: "Aller" }],
+  ["demo-louis", "Berlin en train", "Berlin, Allemagne", 2026, {}, {
+    Aller: [[BDX, PARIS, "train_high_speed"], [PARIS, "Berlin, Allemagne", "train_high_speed"]], Retour: "Aller",
+  }],
+  ["demo-louis", "Double diplôme à Montréal", "Montréal, Québec, Canada", 2025, {}, {
+    Aller: [[BDX, "Montréal, Québec, Canada", "plane"]], Retour: "Aller",
+  }],
+  ["demo-nina", "Stage à Tokyo", "Tokyo, Japon", 2026, { isAnonymous: true }, {
+    Aller: [[BDX, PARIS, "train_high_speed"], [PARIS, "Tokyo, Japon", "plane"]], Retour: "Aller",
+  }],
+  ["demo-nina", "Semestre à Barcelone", "Barcelone, Espagne", 2025, {}, {
+    Aller: [[BDX, "Barcelone, Espagne", "car_gasoline_3_passengers"]], Retour: "Aller",
+  }],
+  ["demo-sacha", "Stage à Lisbonne", "Lisbonne, Portugal", 2026, {}, { Aller: [[BDX, "Lisbonne, Portugal", "plane"]], Retour: "Aller" }],
+  ["demo-sacha", "Projet à Toulouse", "Toulouse, France", 2026, {}, {
+    Aller: [[BDX, "Toulouse, France", "train_intercity"]], Retour: "Aller",
+  }],
+  ["demo-yanis", "Master à Londres", "Londres, Royaume-Uni", 2025, {}, {
+    Aller: [[BDX, PARIS, "train_high_speed"], [PARIS, "Londres, Royaume-Uni", "train_high_speed"]], Retour: "Aller",
+  }],
+  ["demo-yanis", "Stage à Montréal", "Montréal, Québec, Canada", 2026, {}, {
+    Aller: [[BDX, PARIS, "bus_gasoline_long_haul"], [PARIS, "Montréal, Québec, Canada", "plane"]], Retour: "Aller",
+  }],
+  ["demo-alba", "Échange à São Paulo", "São Paulo, Brésil", 2025, {}, {
+    Aller: [[BDX, PARIS, "train_high_speed"], [PARIS, "São Paulo, Brésil", "plane"]], Retour: "Aller",
+  }],
+  ["demo-alba", "Stage à Bruxelles", "Bruxelles, Belgique", 2026, {}, {
+    Aller: [[BDX, PARIS, "train_high_speed"], [PARIS, "Bruxelles, Belgique", "train_high_speed"]], Retour: "Aller",
+  }],
 ];
-
-const EUROPEAN_CITIES = [
-  "Barcelona",
-  "Madrid",
-  "Berlin",
-  "Munich",
-  "Amsterdam",
-  "Brussels",
-  "London",
-  "Dublin",
-  "Rome",
-  "Milan",
-  "Lisbon",
-  "Porto",
-  "Vienna",
-  "Prague",
-  "Copenhagen",
-  "Stockholm",
-  "Oslo",
-  "Helsinki",
-  "Zurich",
-  "Geneva",
-];
-
-const TRANSPORT_MODES = [
-  { label: "Walking", carbonFactor: 0 },
-  { label: "Bicycle", carbonFactor: 0 },
-  { label: "E-Bike", carbonFactor: 0.005 },
-  { label: "Bus", carbonFactor: 0.089 },
-  { label: "Metro", carbonFactor: 0.006 },
-  { label: "Tram", carbonFactor: 0.008 },
-  { label: "Train (Regional)", carbonFactor: 0.029 },
-  { label: "Train (TGV)", carbonFactor: 0.0035 },
-  { label: "Car (Solo)", carbonFactor: 0.192 },
-  { label: "Car (Shared)", carbonFactor: 0.096 },
-  { label: "Scooter", carbonFactor: 0.084 },
-  { label: "Electric Scooter", carbonFactor: 0.025 },
-  { label: "Taxi", carbonFactor: 0.192 },
-  { label: "Uber/VTC", carbonFactor: 0.192 },
-  { label: "Flight (Short-haul)", carbonFactor: 0.255 },
-  { label: "Flight (Long-haul)", carbonFactor: 0.15 },
-];
-
-// Helper: Random coordinates around a city (simplified)
-function generateCoordinates() {
-  return {
-    lat: faker.location.latitude({ min: 43, max: 51 }), // France-ish
-    lng: faker.location.longitude({ min: -5, max: 8 }),
-  };
-}
-
-// Helper: Random distance based on transport mode
-function getDistanceForMode(mode) {
-  const label = mode.label.toLowerCase();
-  if (label.includes("walk"))
-    return faker.number.float({ min: 0.1, max: 3, precision: 0.1 });
-  if (label.includes("bicycle") || label.includes("scooter"))
-    return faker.number.float({ min: 0.5, max: 15, precision: 0.1 });
-  if (
-    label.includes("bus") ||
-    label.includes("metro") ||
-    label.includes("tram")
-  )
-    return faker.number.float({ min: 1, max: 25, precision: 0.1 });
-  if (label.includes("train (regional)"))
-    return faker.number.float({ min: 10, max: 200, precision: 0.5 });
-  if (label.includes("tgv"))
-    return faker.number.float({ min: 100, max: 800, precision: 1 });
-  if (label.includes("car"))
-    return faker.number.float({ min: 5, max: 500, precision: 0.5 });
-  if (label.includes("flight"))
-    return faker.number.float({ min: 300, max: 5000, precision: 1 });
-  return faker.number.float({ min: 1, max: 50, precision: 0.1 });
-}
-
-// Helper: Calculate carbon emissions
-function calculateCarbon(distance, carbonFactor) {
-  return parseFloat((distance * carbonFactor).toFixed(3));
-}
-
-// Helper: Random duration for step based on transport mode
-function getDurationForMode(mode, distance) {
-  const label = mode.label.toLowerCase();
-  let speed; // km/h
-  if (label.includes("walk")) speed = 5;
-  else if (label.includes("bicycle") || label.includes("scooter")) speed = 15;
-  else if (
-    label.includes("bus") ||
-    label.includes("metro") ||
-    label.includes("tram")
-  )
-    speed = 20;
-  else if (label.includes("train (regional)")) speed = 80;
-  else if (label.includes("tgv")) speed = 250;
-  else if (label.includes("car")) speed = 60;
-  else if (label.includes("flight")) speed = 800;
-  else speed = 30;
-
-  const hours = distance / speed;
-  return Math.round(hours * 60); // return duration in minutes
-}
-
-// Helper: Generate a realistic trip name
-function generateTripName() {
-  const prefixes = [
-    "Morning",
-    "Evening",
-    "Direct",
-    "Scenic",
-    "Quick",
-    "Express",
-    "Eco",
-    "Standard",
-  ];
-  const suffixes = ["Route", "Journey", "Path", "Option", "Alternative"];
-  return (
-    faker.helpers.arrayElement(prefixes) +
-    " " +
-    faker.helpers.arrayElement(suffixes)
-  );
-}
-
-// Helper: Generate location labels
-function generateLocationLabel() {
-  const placeTypes = [
-    "Station",
-    "Stop",
-    "Terminal",
-    "Airport",
-    "Hub",
-    "Center",
-    "Plaza",
-  ];
-  const cityPart = faker.helpers.arrayElement([
-    ...FRENCH_CITIES,
-    ...EUROPEAN_CITIES,
-  ]);
-  return `${cityPart} ${faker.helpers.arrayElement(placeTypes)}`;
-}
 
 async function main() {
-  console.log("🧹 Cleaning existing data...");
+  await prisma.mobility.deleteMany({ where: { user: { casLogin: { in: [...new Set(DATA.map(([login]) => login))] } } } });
 
-  // Keep users, but reset mobility data.
-  await prisma.step.deleteMany();
-  await prisma.trip.deleteMany();
-  await prisma.mobility.deleteMany();
-
-  console.log("✅ Database cleaned");
-
-  const existingUser = await prisma.user.findFirst({
-    select: { id: true, casLogin: true },
-    orderBy: { createdAt: "asc" },
-  });
-
-  if (!existingUser) {
-    throw new Error(
-      "No users found. Log in once to create your account, then run seed again.",
-    );
-  }
-
-  const timeColumnCheck = await prisma.$queryRaw`
-    SELECT EXISTS (
-      SELECT 1
-      FROM information_schema.columns
-      WHERE table_schema = 'public'
-        AND table_name = 'steps'
-        AND column_name = 'time'
-    ) AS "exists"
-  `;
-  const hasStepTimeColumn = Boolean(timeColumnCheck?.[0]?.exists);
-
-  console.log(
-    `👤 Using existing user: ${existingUser.casLogin} (${existingUser.id})`,
-  );
-  if (!hasStepTimeColumn) {
-    console.log(
-      "ℹ️  Column steps.time not found, storing duration only in metadata.duration",
-    );
-  }
-
-  console.log(`\n🚗 Creating mobilities...`);
-
-  let totalMobilities = 0;
-  let totalTrips = 0;
-  let totalSteps = 0;
-
-  const mobilityCount = faker.number.int({ min: 5, max: 8 });
-  for (let m = 0; m < mobilityCount; m++) {
-    const startCity = faker.helpers.arrayElement([
-      ...FRENCH_CITIES,
-      ...EUROPEAN_CITIES,
-    ]);
-    const endCity = faker.helpers.arrayElement(
-      [...FRENCH_CITIES, ...EUROPEAN_CITIES].filter((c) => c !== startCity),
-    );
-
-    const mobility = await prisma.mobility.create({
+  for (const [login, name, to, year, options, trips] of DATA) {
+    const built = {};
+    for (const [trip, steps] of Object.entries(trips)) {
+      if (typeof steps === "string") {
+        built[trip] = copySteps(built[steps], true);
+        continue;
+      }
+      built[trip] = copySteps(
+        await Promise.all(
+          steps.map(async ([labelStart, labelEnd, transportMode]) => ({
+            labelStart, labelEnd, transportMode, ...(await estimated(labelStart, labelEnd, transportMode)),
+          })),
+        ),
+      );
+    }
+    for (const step of Object.values(built).flat()) {
+      if (step.metadata.error) console.warn(`${name} : ${step.metadata.error}`);
+    }
+    await prisma.mobility.create({
       data: {
-        name: `${startCity} → ${endCity}`,
-        year: faker.date.between({ from: "2023-01-01", to: "2026-12-31" }),
-        isAnonymous: faker.datatype.boolean(0.3), // 30% anonymous
-        startLocation: startCity,
-        endLocation: endCity,
-        userId: existingUser.id,
+        name,
+        startLocation: Object.values(trips)[0][0][0],
+        endLocation: to,
+        year: new Date(Date.UTC(year, 0, 1)),
+        isPublic: true,
+        ...options,
+        user: { connectOrCreate: { where: { casLogin: login }, create: { casLogin: login } } },
+        trips: {
+          create: Object.entries(built).map(([trip, steps], position) => ({
+            name: trip, position, isSelected: true, steps: { create: steps },
+          })),
+        },
       },
     });
-    totalMobilities++;
-
-    // Each mobility has 5-7 trips
-    const tripCount = faker.number.int({ min: 5, max: 7 });
-    const isSelectedIndex = faker.number.int({ min: 0, max: tripCount - 1 });
-
-    for (let t = 0; t < tripCount; t++) {
-      const trip = await prisma.trip.create({
-        data: {
-          name: generateTripName(),
-          isSelected: t === isSelectedIndex,
-          mobilityId: mobility.id,
-        },
-      });
-      totalTrips++;
-
-      // Each trip has 2-5 steps
-      const stepCount = faker.number.int({ min: 2, max: 5 });
-
-      for (let s = 0; s < stepCount; s++) {
-        const startCoords = generateCoordinates();
-        const endCoords = generateCoordinates();
-
-        // Select transport mode for this step
-        const transportMode = faker.helpers.arrayElement(TRANSPORT_MODES);
-        const distance = getDistanceForMode(transportMode);
-        const carbon = calculateCarbon(distance, transportMode.carbonFactor);
-        const durationMinutes = getDurationForMode(transportMode, distance);
-
-        const labelStart =
-          s === 0 ? mobility.startLocation : generateLocationLabel();
-        const labelEnd =
-          s === stepCount - 1 ? mobility.endLocation : generateLocationLabel();
-        const metadata = JSON.stringify({
-          duration: durationMinutes,
-          waitTime: faker.number.int({ min: 0, max: 30 }),
-          comfort: faker.helpers.arrayElement(["low", "medium", "high"]),
-          accessibility: faker.datatype.boolean(0.8),
-        });
-
-        // Use raw SQL for PostGIS geometry insertion.
-        // Some DB instances may not have the optional `time` column yet.
-        if (hasStepTimeColumn) {
-          await prisma.$queryRaw`
-              INSERT INTO steps (
-                id, sequence_order, label_start, label_end,
-                point_start, point_end, carbon, distance, metadata,
-                time, transport_mode, transport_carbon_factor, id_trip
-              )
-              VALUES (
-                gen_random_uuid(),
-                ${s + 1}::integer,
-                ${labelStart}::text,
-                ${labelEnd}::text,
-                ST_GeomFromText(${`POINT(${startCoords.lng} ${startCoords.lat})`}, 4326),
-                ST_GeomFromText(${`POINT(${endCoords.lng} ${endCoords.lat})`}, 4326),
-                ${carbon}::double precision,
-                ${distance}::double precision,
-                ${metadata}::jsonb,
-                ${durationMinutes}::integer,
-                ${transportMode.label}::text,
-                ${transportMode.carbonFactor}::double precision,
-                ${trip.id}::uuid
-              )
-            `;
-        } else {
-          await prisma.$queryRaw`
-              INSERT INTO steps (
-                id, sequence_order, label_start, label_end,
-                point_start, point_end, carbon, distance, metadata,
-                transport_mode, transport_carbon_factor, id_trip
-              )
-              VALUES (
-                gen_random_uuid(),
-                ${s + 1}::integer,
-                ${labelStart}::text,
-                ${labelEnd}::text,
-                ST_GeomFromText(${`POINT(${startCoords.lng} ${startCoords.lat})`}, 4326),
-                ST_GeomFromText(${`POINT(${endCoords.lng} ${endCoords.lat})`}, 4326),
-                ${carbon}::double precision,
-                ${distance}::double precision,
-                ${metadata}::jsonb,
-                ${transportMode.label}::text,
-                ${transportMode.carbonFactor}::double precision,
-                ${trip.id}::uuid
-              )
-            `;
-        }
-        totalSteps++;
-      }
-    }
+    console.log(`${login} : ${name}`);
   }
-
-  console.log("\n📊 Summary:");
-  console.log("  👥 Users created by seed: 0");
-  console.log(`  🆔 Mobilities attached to user ID: ${existingUser.id}`);
-  console.log(`  🚗 Mobilities: ${totalMobilities}`);
-  console.log(`  🛣️  Trips: ${totalTrips}`);
-  console.log(`  📍 Steps: ${totalSteps}`);
-  console.log("\n✨ Database seeded successfully!\n");
 }
 
 main()
-  .catch((e) => {
-    console.error("❌ Error seeding database:", e);
-    process.exit(1);
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
   })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+  .finally(() => prisma.$disconnect());

@@ -52,7 +52,7 @@ git switch -c feat/ma-super-feature
 
 ### Step 3 : Développement
 
-Codez, testez en local. Faites des commits réguliers - voir [COMMITS.md](./COMMITS.md)
+Codez, testez en local. Faites des commits réguliers - voir [COMMITS.md](./COMMIT_CONVENTION.md)
 
 ### Step 4 : Pull Request (PR)
 

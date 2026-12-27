@@ -30,6 +30,9 @@ model Mobility {
     name        String
     year        DateTime @db.Date // Juste la date, pas l'heure
     isAnonymous Boolean  @default(false) @map("is_anonymous")
+    // Les mobilités d'avant ce champ étaient toutes visibles : elles le restent.
+    // L'API crée les nouvelles en privé.
+    isPublic    Boolean  @default(true) @map("is_public")
     lastEdit    DateTime @updatedAt @map("last_edit")
 
     startLocation String @map("start")
@@ -42,6 +45,7 @@ model Mobility {
     // Relations
     trips Trip[]
 
+    @@index([userId])
     @@map("mobilities")
 }
 
@@ -49,7 +53,8 @@ model Mobility {
 model Trip {
     id         String  @id @default(uuid())
     name       String?
-    isSelected Boolean @default(false) @map("is_selected")
+    isSelected Boolean @default(false) @map("is_selected") // compté dans le total
+    position   Int     @default(0)
 
     // FK : Mobility
     mobilityId String   @map("id_mobility")
@@ -58,6 +63,7 @@ model Trip {
     // Relations
     steps Step[]
 
+    @@index([mobilityId])
     @@map("trips")
 }
 
@@ -68,15 +74,15 @@ model Step {
     labelStart    String? @map("label_start")
     labelEnd      String? @map("label_end")
 
-    // Gestion PostGIS pour point_start et point_end
-    // Prisma ne gère pas nativement les types géo en JS pur, on utilise Unsupported
+    // Plus écrites ni lues : les positions viennent de la table places.
+    // À supprimer avec une vraie migration (db push refuse de jeter des données).
     pointStart Unsupported("geometry(Point, 4326)")? @map("point_start")
     pointEnd   Unsupported("geometry(Point, 4326)")? @map("point_end")
 
     carbon   Float?
     distance Float?
     time     Int?
-    metadata Json?
+    metadata Json? // { notes, manual, error }
 
     // Transport mode
     transportMode         String? @map("transport_mode")
@@ -86,5 +92,16 @@ model Step {
     tripId String @map("id_trip")
     trip   Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
+    @@index([tripId])
     @@map("steps")
+}
+
+// --- Modèle PLACE ---
+// Coordonnées d'un lieu, demandées une seule fois à Google.
+model Place {
+    label String @id
+    lat   Float
+    lng   Float
+
+    @@map("places")
 }

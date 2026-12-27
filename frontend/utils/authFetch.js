@@ -4,16 +4,18 @@
 
 export const API_BASE = "/api/v1";
 
-function clearClientAuthState() {
+export function clearClientAuthState() {
   localStorage.removeItem("access_token");
   localStorage.removeItem("refresh_token");
+  localStorage.removeItem("id_token");
   localStorage.removeItem("user");
+  localStorage.removeItem("last_mobility");
 }
 
 /**
  * Tente de rafraîchir l'access token via le refresh token.
- * Met à jour localStorage si succès, sinon nettoie les tokens.
- * @returns {string|null} Le nouvel access token ou null
+ * Renvoie le nouveau token, ou null si la session est finie.
+ * Une panne passagère lève une erreur : elle ne déconnecte personne.
  */
 async function tryRefreshToken() {
   const refreshToken = localStorage.getItem("refresh_token");
@@ -29,12 +31,16 @@ async function tryRefreshToken() {
       localStorage.setItem("refresh_token", data.refresh_token);
     }
     return data.access_token;
-  } catch {
-    // Refresh token invalide ou expiré → déconnecter l'utilisateur
+  } catch (err) {
+    if (![400, 401].includes(err?.response?.status)) throw err;
     clearClientAuthState();
     return null;
   }
 }
+
+// Plusieurs requêtes refusées en même temps partagent un seul renouvellement
+let refreshing = null;
+export const refreshOnce = () => (refreshing ??= tryRefreshToken().finally(() => (refreshing = null)));
 
 /**
  * Wrapper authentifié autour de $fetch.
@@ -43,11 +49,14 @@ async function tryRefreshToken() {
  * @param {string} url
  * @param {object} options - options $fetch
  */
-export async function authenticatedFetch(url, options = {}) {
+export const authenticatedFetch = async (url, options) => (await authenticatedFetch.raw(url, options))._data;
+
+/** Même chose, avec la réponse complète (en-têtes compris). */
+authenticatedFetch.raw = async (url, options = {}) => {
   const token = localStorage.getItem("access_token");
 
   const makeRequest = (t) =>
-    $fetch(url, {
+    $fetch.raw(url, {
       ...options,
       headers: {
         ...(options.headers || {}),
@@ -60,11 +69,15 @@ export async function authenticatedFetch(url, options = {}) {
   } catch (err) {
     // Sur 401, essayer de rafraîchir le token et relancer une fois
     if (err?.response?.status === 401) {
-      const newToken = await tryRefreshToken();
+      const newToken = await refreshOnce();
       if (!newToken) {
         clearClientAuthState();
         if (typeof window !== "undefined") {
-          window.location.href = "/connexion";
+          sessionStorage.setItem(
+            "redirect_after_login",
+            location.pathname + location.search,
+          );
+          window.location.href = `/connexion?raison=${token ? "session" : "acces"}`;
         }
         throw err;
       }
@@ -72,4 +85,4 @@ export async function authenticatedFetch(url, options = {}) {
     }
     throw err;
   }
-}
+};

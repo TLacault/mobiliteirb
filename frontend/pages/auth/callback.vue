@@ -1,280 +1,107 @@
 <template>
-  <div class="callback-page">
-    <div class="container">
-      <div class="loading-card" v-if="isLoading">
-        <div class="spinner"></div>
-        <h2>Connexion en cours...</h2>
-        <p>
-          Veuillez patienter pendant que nous finalisons votre authentification
-        </p>
-      </div>
-
-      <div class="error-card" v-if="error">
-        <div class="error-icon"><XCircle size="64" color="#e74c3c" /></div>
-        <h2>Erreur d'authentification</h2>
-        <p class="error-message">{{ error }}</p>
-
-        <button @click="retry" class="retry-button">
-          Retour à la connexion
-        </button>
-      </div>
-
-      <div class="success-card" v-if="success">
-        <div class="success-icon">
-          <CheckCircle size="64" color="#27ae60" />
-        </div>
-        <h2>Authentification réussie !</h2>
-        <p>Redirection en cours...</p>
-      </div>
+  <AuthScene :step="name ? 'arrived' : 'leaving'">
+    <div v-if="problem" key="problem" class="state" role="alert">
+      <h1 class="rise">{{ problem.title }}</h1>
+      <p class="rise" style="--i: 1">{{ problem.text }}</p>
+      <NuxtLink to="/connexion" replace class="pill pill-main rise" style="--i: 2">
+        Revenir à la connexion <ArrowRight :size="19" aria-hidden="true" />
+      </NuxtLink>
     </div>
-  </div>
+    <div v-else class="state" role="status">
+      <template v-if="name">
+        <h1 class="rise">Bonjour {{ name }}</h1>
+        <p class="rise" style="--i: 1">
+          {{ target === "/dashboard" ? "Votre dashboard s’ouvre." : "Vous retrouvez votre page." }}
+        </p>
+      </template>
+      <template v-else>
+        <h1 class="rise">Connexion en cours</h1>
+        <p class="rise" style="--i: 1">EirbConnect confirme votre identité.</p>
+      </template>
+      <span class="wake-line" aria-hidden="true" />
+    </div>
+  </AuthScene>
 </template>
 
 <script setup>
-import { XCircle, CheckCircle } from "lucide-vue-next";
+import { ArrowRight } from "lucide-vue-next";
+import { BRAND } from "~/utils/brand";
+
+const { user, isAuthenticated, displayName, handleCallback } = useAuth();
 const route = useRoute();
-const router = useRouter();
-const { handleCallback } = useAuth();
 
-const isLoading = ref(true);
-const error = ref(null);
-const success = ref(false);
+const PROBLEMS = {
+  access_denied: {
+    title: "Connexion annulée",
+    text: "Vous avez quitté EirbConnect avant la fin. Rien n’a été enregistré.",
+  },
+  expired: {
+    title: "Ce lien a expiré",
+    text: "Un lien de connexion ne sert qu’une fois. Relancez la connexion pour en obtenir un nouveau.",
+  },
+  missing_cas_login: {
+    title: "Identifiant introuvable",
+    text: `EirbConnect n’a pas transmis votre identifiant CAS. Réessayez, et prévenez l’équipe ${BRAND} si cela continue.`,
+  },
+  network: {
+    title: `${BRAND} ne répond pas`,
+    text: "Vérifiez votre connexion internet, puis réessayez.",
+  },
+  school: {
+    title: "EirbConnect a refusé la connexion",
+    text: `Réessayez dans un instant. Si cela continue, prévenez l’équipe ${BRAND}.`,
+  },
+  server: {
+    title: "La connexion a échoué",
+    text: "Le problème vient de notre serveur. Réessayez dans un instant.",
+  },
+};
 
-useHead({
-  title: "Authentification en cours...",
-});
+const problem = ref(null);
+const name = ref("");
+const target = ref("/dashboard");
+let timer;
+
+// replace : le retour arrière ne doit pas rejouer un code déjà utilisé
+const leave = () => {
+  sessionStorage.removeItem("redirect_after_login");
+  return navigateTo(target.value, { replace: true });
+};
 
 onMounted(async () => {
+  const { code, state, error } = route.query;
+  target.value = sessionStorage.getItem("redirect_after_login") || target.value;
   try {
-    // Récupérer le code et le state depuis l'URL
-    const code = String(route.query.code || "");
-    const state = String(route.query.state || "");
-    const errorParam = String(route.query.error || "");
-    const isSilentLogin =
-      sessionStorage.getItem("oauth_silent_login_pending") === "1";
-
-    // Vérifier s'il y a une erreur dans les paramètres
-    if (errorParam) {
-      // En silent login, login_required/interaction_required est normal
-      // si aucune session EirbConnect n'est active côté IdP.
-      if (
-        isSilentLogin &&
-        ["login_required", "interaction_required"].includes(errorParam)
-      ) {
-        sessionStorage.removeItem("oauth_silent_login_pending");
-        sessionStorage.setItem("oauth_silent_login_disabled", "1");
-        isLoading.value = false;
-        router.replace("/connexion");
-        return;
-      }
-      throw new Error(`Erreur lors de l'authentification: ${errorParam}`);
-    }
-
-    // Vérifier que le code est présent
-    if (!code) {
-      throw new Error("Code d'autorisation manquant");
-    }
-
-    // Vérifier que le state est présent
-    if (!state) {
-      throw new Error("Paramètre state manquant");
-    }
-
-    // Traiter le callback OAuth
-    await handleCallback(code, state);
-
-    // Succès !
-    success.value = true;
-    isLoading.value = false;
-
-    // Rediriger vers la page de connexion après 1.5 secondes
-    setTimeout(() => {
-      const redirectAfterLogin =
-        sessionStorage.getItem("redirect_after_login") || "/dashboard";
-      sessionStorage.removeItem("redirect_after_login");
-      router.push(redirectAfterLogin);
-    }, 1500);
+    if (error) throw { kind: error === "access_denied" ? error : "school" };
+    await handleCallback(String(code || ""), String(state || ""));
   } catch (err) {
-    console.error("Callback error:", err);
-    const errorMessage =
-      err instanceof Error
-        ? err.message
-        : "Une erreur s'est produite lors de l'authentification";
-    error.value = errorMessage;
-    isLoading.value = false;
+    // Page rechargée juste après la connexion : le lien a servi, la session est bonne
+    if (err?.kind === "expired" && isAuthenticated.value) return leave();
+    console.error("Connexion refusée :", err);
+    problem.value = PROBLEMS[err?.kind] ?? PROBLEMS.server;
+    return;
   }
-});
 
-const retry = () => {
-  router.push("/connexion");
-};
+  name.value = user.value.given_name || displayName.value;
+  timer = setTimeout(leave, matchMedia(MOTION_OK).matches ? 1700 : 900);
+});
+onBeforeUnmount(() => clearTimeout(timer));
+
+useHead({ title: "Connexion en cours" });
 </script>
 
 <style scoped>
-.callback-page {
-  min-height: calc(100vh - 73px);
+.state {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: center;
-  background: var(--radialPrimarySecondary);
-  padding: 2rem;
+  min-height: 12rem;
 }
-
-.container {
-  max-width: 500px;
-  width: 100%;
+.pill {
+  margin-top: 1.9rem;
 }
-
-.loading-card,
-.error-card,
-.success-card {
-  background: white;
-  border-radius: 16px;
-  padding: 3rem 2rem;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-  text-align: center;
-}
-
-/* Loading */
-.spinner {
-  width: 60px;
-  height: 60px;
-  margin: 0 auto 2rem;
-  border: 5px solid #f3f3f3;
-  border-top: 5px solid #667eea;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-h2 {
-  font-family: var(--font-ubuntu);
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: var(--text);
-  margin-bottom: 1rem;
-}
-
-p {
-  color: var(--text);
-  opacity: 0.7;
-  font-size: 1rem;
-  line-height: 1.6;
-}
-
-/* Error */
-.error-icon {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 1rem;
-}
-
-.error-message {
-  color: #e74c3c;
-  font-weight: 600;
-  margin-bottom: 2rem;
-}
-
-.error-help {
-  background: #f8f9fa;
-  border-left: 4px solid #667eea;
-  padding: 1.5rem;
-  margin: 1.5rem 0;
-  text-align: left;
-  border-radius: 4px;
-}
-
-.error-help h3 {
-  font-family: var(--font-ubuntu);
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--text);
-  margin-bottom: 1rem;
-}
-
-.error-help p {
-  opacity: 1;
-  margin-bottom: 1rem;
-}
-
-.error-help ol {
-  margin-left: 1.5rem;
-  text-align: left;
-}
-
-.error-help li {
-  color: var(--text);
-  opacity: 0.9;
-  margin-bottom: 0.5rem;
-  line-height: 1.6;
-}
-
-.error-help a {
-  color: #667eea;
-  text-decoration: underline;
-  font-weight: 600;
-}
-
-.error-help a:hover {
-  color: #764ba2;
-}
-
-.retry-button {
-  background: var(--gradientCallToAction);
-  color: white;
-  border: none;
-  border-radius: 8px;
-  padding: 1rem 2rem;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
-  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
-}
-
-.retry-button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
-}
-
-/* Success */
-.success-icon {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 1rem;
-  animation: scaleIn 0.5s ease-out;
-}
-
-@keyframes scaleIn {
-  0% {
-    transform: scale(0);
-  }
-  50% {
-    transform: scale(1.2);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .loading-card,
-  .error-card,
-  .success-card {
-    padding: 2rem 1.5rem;
-  }
-
-  h2 {
-    font-size: 1.5rem;
-  }
+.wake-line {
+  margin-top: 2.1rem;
 }
 </style>

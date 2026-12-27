@@ -3,7 +3,7 @@ GREEN=\033[0;32m
 BLUE=\033[0;34m
 NC=\033[0m
 
-.PHONY: help install up down clean logs seed seed-append seed-students db-reset erase-db
+.PHONY: help install up down clean logs seed test db-reset erase-db
 
 help:
 	@echo "Commandes disponibles :"
@@ -12,18 +12,17 @@ help:
 	@echo "  make down         : Arrête les conteneurs"
 	@echo "  make logs         : Affiche les logs en temps réel"
 	@echo "  make clean        : Supprime tout (volumes, images, node_modules locaux)"
-	@echo "  make seed         : Remplit la base avec des données aléatoires (efface tout)"	@echo "  make seed-append  : Ajoute des données sans effacer l'existant"
-	@echo "  make seed-students: Crée 10 étudiants avec 5 mobilités chacun"	@echo "  make db-reset     : Réinitialise la base et la remplit avec des données"
+	@echo "  make seed         : Remet à neuf les comptes de démonstration (ne touche pas aux autres)"
+	@echo "  make test         : Lance les tests de l'API"
+	@echo "  make db-reset     : Vide la base, puis recrée les comptes de démonstration"
 	@echo "  make erase-db     : Supprime toutes les données de la base (garde le schéma)"
 
 install:
 	@echo -e "${GREEN}=== Initialisation du projet ===${NC}"
 	@if [ ! -f .env ]; then cp .env.example .env; echo "Fichier .env créé."; fi
+	@if [ ! -f backend/.env ]; then cp backend/.env.example backend/.env; echo "Fichier backend/.env créé : ajoutez-y les clés de l'équipe."; fi
 	@echo -e "${GREEN}=== Construction des conteneurs ===${NC}"
 	docker compose build
-	@echo -e "${GREEN}=== Installation des dépendances (Backend & Frontend) ===${NC}"
-	docker compose run --rm backend npm install
-	docker compose run --rm frontend npm install
 	@echo -e "${GREEN}=== Mise en place de la Base de Données ===${NC}"
 	docker compose run --rm backend npx prisma db push
 	@echo -e "${GREEN}=== Ready ! Run 'make up' to start. ===${NC}"
@@ -49,20 +48,11 @@ clean:
 	rm -rf backend/node_modules frontend/node_modules
 
 seed:
-	@echo -e "${GREEN}=== Filling database with random data ===${NC}"
 	docker compose run --rm backend npx prisma db push
 	docker compose run --rm backend npm run seed
-	@echo -e "${GREEN}=== Database seeded successfully! ===${NC}"
 
-seed-append:
-	@echo -e "${GREEN}=== Appending random data (no reset) ===${NC}"
-	docker compose run --rm backend node prisma/seed-append.js
-	@echo -e "${GREEN}=== Data appended successfully! ===${NC}"
-
-seed-students:
-	@echo -e "${GREEN}=== Creating 10 student users with mobilities ===${NC}"
-	docker compose run --rm backend node prisma/seed-students.js
-	@echo -e "${GREEN}=== Student data seeded successfully! ===${NC}"
+test:
+	docker compose exec backend npm test
 
 db-reset:
 	@echo -e "${GREEN}=== Resetting database and reseeding ===${NC}"
