@@ -13,9 +13,9 @@ A real trip abroad is rarely one flight. It's a train to Paris, a plane, a bus, 
 
 ## Watch the film
 
-<a href=".github/readme/sillage.mp4"><img src=".github/readme/film.webp" alt="Launch film: a white bead leaves a wake on a green sea, with the sentence Votre mobilité laisse du CO₂ dans son sillage" width="100%"></a>
+<a href=".github/readme/sillage.mp4?raw=true"><img src=".github/readme/film.webp" alt="Launch film: a white bead leaves a wake on a green sea, with the sentence Votre mobilité laisse du CO₂ dans son sillage" width="100%"></a>
 
-*Sillage* is French for the wake a boat leaves behind. In this 32-second film, in French with sound, the heavier the trip, the bigger the waves. The kilos on screen come from the app.
+*Sillage* is French for the wake a boat leaves behind. In this 32-second film, in French with sound, the heavier the trip, the bigger the waves. The kilos on screen come from the app. Clicking the picture downloads it (8 MB).
 
 ## What it looks like
 
